@@ -1,0 +1,1323 @@
+package com.personal.foldbento.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.personal.foldbento.data.CalendarReader
+import com.personal.foldbento.data.GalleryManager
+import com.personal.foldbento.data.InstalledAppsRepository
+import com.personal.foldbento.data.LauncherRepository
+import com.personal.foldbento.data.MediaControlHelper
+import com.personal.foldbento.data.WeatherRepository
+import com.personal.foldbento.data.WeatherSnapshot
+import com.personal.foldbento.model.AppBoxStyle
+import com.personal.foldbento.model.BlockType
+import com.personal.foldbento.model.CalendarDisplayStyle
+import com.personal.foldbento.model.CalendarEventItem
+import com.personal.foldbento.model.CalendarSource
+import com.personal.foldbento.model.CardSpacingMode
+import com.personal.foldbento.model.CardStyle
+import com.personal.foldbento.model.CardSurfaceStyle
+import com.personal.foldbento.model.DarkModeOption
+import com.personal.foldbento.model.DashboardBlock
+import com.personal.foldbento.model.DashboardTab
+import com.personal.foldbento.model.FoldMode
+import com.personal.foldbento.model.FolderLayoutStyle
+import com.personal.foldbento.model.InstalledApp
+import com.personal.foldbento.model.LauncherState
+import com.personal.foldbento.model.MatrixBackground
+import com.personal.foldbento.model.PhotoMode
+import com.personal.foldbento.model.StyleMode
+import com.personal.foldbento.model.TabIconKey
+import com.personal.foldbento.model.ThemePreset
+import com.personal.foldbento.model.TitleLayoutStyle
+import com.personal.foldbento.model.TodoItem
+import com.personal.foldbento.model.TodoSource
+import com.personal.foldbento.widget.WidgetHostManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.util.UUID
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+
+    val appsRepo = InstalledAppsRepository(application)
+    val calendarReader = CalendarReader(application)
+    val galleryManager = GalleryManager(application)
+    val mediaControlHelper = MediaControlHelper(application)
+    val weatherRepo = WeatherRepository()
+    val launcherRepo = LauncherRepository(application)
+    val widgetHostManager = WidgetHostManager(application)
+
+    // Voice AI Companion, Weather Grounding, 30-Day Local Memory & Read-Only Schedule Query
+    val voiceKeyVault = com.personal.foldbento.voice.SecureApiKeyVault(application)
+    val scheduleDataSource = com.personal.foldbento.voice.AndroidCalendarDataSource(application)
+    val scheduleQueryEngine = com.personal.foldbento.voice.ScheduleQueryEngine(scheduleDataSource)
+    val weatherDataSource = com.personal.foldbento.voice.OpenMeteoWeatherDataSource(application, weatherRepo)
+    val weatherQueryEngine = com.personal.foldbento.voice.WeatherQueryEngine(weatherDataSource)
+    val conversationMemoryStore = com.personal.foldbento.voice.LocalFileConversationMemoryStore(application)
+    val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
+    val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(
+        keyStore = voiceKeyVault,
+        scheduleEngine = scheduleQueryEngine,
+        audioEngine = voiceAudioEngine,
+        scope = viewModelScope,
+        weatherEngine = weatherQueryEngine,
+        memoryStore = conversationMemoryStore
+    )
+
+    val voiceUiState: StateFlow<com.personal.foldbento.voice.VoiceUiSnapshot> = voiceSessionController.uiState
+    val voiceProviderStatuses: StateFlow<Map<com.personal.foldbento.voice.VoiceProvider, com.personal.foldbento.voice.VoiceConnectionStatus>> =
+        voiceSessionController.providerStatuses
+    val voiceMemoryCount: StateFlow<Int> = voiceSessionController.memoryCount
+
+    private val _hasRecordAudioPermission = MutableStateFlow(voiceAudioEngine.hasRecordPermission())
+    val hasRecordAudioPermission: StateFlow<Boolean> = _hasRecordAudioPermission.asStateFlow()
+
+    private val _visibleDeviceCalendars = MutableStateFlow<List<com.personal.foldbento.voice.DeviceCalendarInfo>>(emptyList())
+    val visibleDeviceCalendars: StateFlow<List<com.personal.foldbento.voice.DeviceCalendarInfo>> = _visibleDeviceCalendars.asStateFlow()
+
+    private val _voiceVerifyFeedback = MutableStateFlow<String?>(null)
+    val voiceVerifyFeedback: StateFlow<String?> = _voiceVerifyFeedback.asStateFlow()
+
+    private val _voiceKeyVersion = MutableStateFlow(0)
+    val voiceKeyVersion: StateFlow<Int> = _voiceKeyVersion.asStateFlow()
+
+    private val _state = MutableStateFlow(LauncherState())
+    val state: StateFlow<LauncherState> = _state.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<InstalledApp>>(emptyList())
+    val installedApps: StateFlow<List<InstalledApp>> = _installedApps.asStateFlow()
+
+    private val _activeTabId = MutableStateFlow("home")
+    val activeTabId: StateFlow<String> = _activeTabId.asStateFlow()
+
+    private val _editMode = MutableStateFlow(false)
+    val editMode: StateFlow<Boolean> = _editMode.asStateFlow()
+
+    private val undoStack = ArrayDeque<List<DashboardBlock>>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    private val _calendarEvents = MutableStateFlow<List<CalendarEventItem>>(emptyList())
+    val calendarEvents: StateFlow<List<CalendarEventItem>> = _calendarEvents.asStateFlow()
+
+    private val _upcomingCalendarEvents = MutableStateFlow<Map<LocalDate, List<CalendarEventItem>>>(emptyMap())
+    val upcomingCalendarEvents: StateFlow<Map<LocalDate, List<CalendarEventItem>>> = _upcomingCalendarEvents.asStateFlow()
+
+    private val _hasCalendarPermission = MutableStateFlow(calendarReader.hasCalendarPermission())
+    val hasCalendarPermission: StateFlow<Boolean> = _hasCalendarPermission.asStateFlow()
+
+    private val _hasMediaPermission = MutableStateFlow(galleryManager.hasMediaImagesPermission())
+    val hasMediaPermission: StateFlow<Boolean> = _hasMediaPermission.asStateFlow()
+
+    private val _hasLocationPermission = MutableStateFlow(weatherRepo.hasLocationPermission(application))
+    val hasLocationPermission: StateFlow<Boolean> = _hasLocationPermission.asStateFlow()
+
+    private val _deviceRandomPhotos = MutableStateFlow<Map<String, Uri?>>(emptyMap())
+    val deviceRandomPhotos: StateFlow<Map<String, Uri?>> = _deviceRandomPhotos.asStateFlow()
+
+    private val _pickedPhotoIndices = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val pickedPhotoIndices: StateFlow<Map<String, Int>> = _pickedPhotoIndices.asStateFlow()
+
+    private val _weatherMap = MutableStateFlow<Map<String, WeatherSnapshot>>(emptyMap())
+    val weatherMap: StateFlow<Map<String, WeatherSnapshot>> = _weatherMap.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val appUpdater = com.personal.foldbento.data.GitHubAppUpdater(application)
+    private val _updateUiState = MutableStateFlow(
+        com.personal.foldbento.data.AppUpdateUiState(
+            currentVersionName = appUpdater.getCurrentVersionName()
+        )
+    )
+    val updateUiState: StateFlow<com.personal.foldbento.data.AppUpdateUiState> = _updateUiState.asStateFlow()
+    private var updateJob: kotlinx.coroutines.Job? = null
+
+    init {
+        initialize()
+    }
+
+    private fun initialize() {
+        viewModelScope.launch {
+            val apps = appsRepo.loadInstalledApps()
+            _installedApps.value = apps
+            val loaded = launcherRepo.loadState(apps, appsRepo, mediaControlHelper, weatherRepo)
+            _state.value = loaded
+            if (loaded.tabs.none { it.id == _activeTabId.value }) {
+                _activeTabId.value = loaded.tabs.first().id
+            }
+            refreshCalendarEvents()
+            refreshAllRandomGalleryBlocks()
+            refreshAllWeatherBlocks()
+            kotlinx.coroutines.delay(4000L)
+            checkForAppUpdate(silent = true)
+        }
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (_updateUiState.value.phase == com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            val currentVer = appUpdater.getCurrentVersionName()
+            if (!silent) {
+                _updateUiState.value = _updateUiState.value.copy(
+                    currentVersionName = currentVer,
+                    phase = com.personal.foldbento.data.AppUpdatePhase.CHECKING,
+                    message = "GitHub 최신 버전 확인 중..."
+                )
+            }
+            val result = appUpdater.fetchLatestRelease()
+            result.onSuccess { release ->
+                val isNewer = com.personal.foldbento.data.GitHubReleaseParser.isNewerVersion(release.tagName, currentVer)
+                if (isNewer) {
+                    _updateUiState.value = _updateUiState.value.copy(
+                        currentVersionName = currentVer,
+                        phase = com.personal.foldbento.data.AppUpdatePhase.AVAILABLE,
+                        latestRelease = release,
+                        message = "새 버전 ${release.tagName} 출시됨 (현재 v$currentVer)",
+                        bannerDismissed = false
+                    )
+                } else {
+                    _updateUiState.value = _updateUiState.value.copy(
+                        currentVersionName = currentVer,
+                        phase = if (silent) com.personal.foldbento.data.AppUpdatePhase.IDLE else com.personal.foldbento.data.AppUpdatePhase.UP_TO_DATE,
+                        latestRelease = release,
+                        message = if (silent) "" else "현재 최신 버전입니다 (v$currentVer)"
+                    )
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _updateUiState.value = _updateUiState.value.copy(
+                        currentVersionName = currentVer,
+                        phase = com.personal.foldbento.data.AppUpdatePhase.ERROR,
+                        message = err.message ?: "업데이트 확인 실패"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate() {
+        val release = _updateUiState.value.latestRelease
+        if (release == null) {
+            checkForAppUpdate(silent = false)
+            return
+        }
+        val cachedApk = appUpdater.updateApkFile()
+        if (_updateUiState.value.phase == com.personal.foldbento.data.AppUpdatePhase.READY_TO_INSTALL ||
+            _updateUiState.value.phase == com.personal.foldbento.data.AppUpdatePhase.NEEDS_INSTALL_PERMISSION
+        ) {
+            if (cachedApk.exists()) {
+                triggerApkInstall(cachedApk, release)
+                return
+            }
+        }
+        if (_updateUiState.value.phase == com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING) return
+
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _updateUiState.value = _updateUiState.value.copy(
+                phase = com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING,
+                downloadProgress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes,
+                message = "${release.tagName} 다운로드 중..."
+            )
+            val result = appUpdater.downloadApk(release) { progress, downloaded, total ->
+                val pct = (progress * 100f).toInt().coerceIn(0, 100)
+                _updateUiState.value = _updateUiState.value.copy(
+                    phase = com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING,
+                    downloadProgress = progress,
+                    downloadedBytes = downloaded,
+                    totalBytes = total,
+                    message = "${release.tagName} 다운로드 중... $pct%"
+                )
+            }
+            result.onSuccess { file ->
+                triggerApkInstall(file, release)
+            }.onFailure { err ->
+                _updateUiState.value = _updateUiState.value.copy(
+                    phase = com.personal.foldbento.data.AppUpdatePhase.ERROR,
+                    message = err.message ?: "APK 다운로드 실패"
+                )
+            }
+        }
+    }
+
+    private fun triggerApkInstall(file: java.io.File, release: com.personal.foldbento.data.GitHubReleaseInfo) {
+        if (!appUpdater.canRequestPackageInstalls()) {
+            _updateUiState.value = _updateUiState.value.copy(
+                phase = com.personal.foldbento.data.AppUpdatePhase.NEEDS_INSTALL_PERMISSION,
+                downloadProgress = 1f,
+                message = "이 출처(Fold Bento) 설치 허용 후 '지금 설치'를 눌러주세요"
+            )
+            appUpdater.openInstallPermissionSettings()
+            return
+        }
+        val launched = appUpdater.launchApkInstaller(file)
+        _updateUiState.value = _updateUiState.value.copy(
+            phase = if (launched) com.personal.foldbento.data.AppUpdatePhase.READY_TO_INSTALL else com.personal.foldbento.data.AppUpdatePhase.ERROR,
+            downloadProgress = 1f,
+            message = if (launched) "${release.tagName} 설치 창을 열었습니다" else "설치 화면을 열지 못했습니다"
+        )
+    }
+
+    fun dismissUpdateBanner() {
+        _updateUiState.value = _updateUiState.value.copy(bannerDismissed = true)
+    }
+
+    fun resetToAulumuDefault() {
+        viewModelScope.launch {
+            val fresh = launcherRepo.createInitialAulumuState(_installedApps.value, appsRepo, mediaControlHelper, weatherRepo)
+            _state.value = fresh
+            launcherRepo.saveState(fresh)
+            _activeTabId.value = fresh.tabs.first().id
+            refreshAllRandomGalleryBlocks()
+            refreshAllWeatherBlocks()
+            showToast("BAUMAN 기본 레이아웃을 적용했습니다")
+        }
+    }
+
+    fun reloadInstalledApps() {
+        viewModelScope.launch {
+            _installedApps.value = appsRepo.loadInstalledApps()
+        }
+    }
+
+    fun showToast(msg: String) {
+        _toastMessage.value = msg
+    }
+
+    fun clearToast() {
+        _toastMessage.value = null
+    }
+
+    fun selectTab(tabId: String) {
+        _activeTabId.value = tabId
+    }
+
+    fun toggleEditMode(enabled: Boolean? = null) {
+        val next = enabled ?: !_editMode.value
+        _editMode.value = next
+        if (next) voiceSessionController.stopSession("edit_mode")
+    }
+
+    fun setStyleMode(mode: StyleMode) {
+        updateState { it.copy(styleMode = mode) }
+    }
+
+    fun setMatrixBackground(bg: MatrixBackground) {
+        updateState { it.copy(matrixBackground = bg) }
+    }
+
+    fun setThemePreset(preset: ThemePreset) {
+        updateState { it.copy(themePreset = preset) }
+    }
+
+    fun setDarkMode(option: DarkModeOption) {
+        updateState { it.copy(darkMode = option) }
+    }
+
+    fun setCardSurfaceStyle(style: CardSurfaceStyle) {
+        updateState { it.copy(cardSurfaceStyle = style) }
+    }
+
+    fun setCardSpacingMode(mode: CardSpacingMode) {
+        updateState { it.copy(cardSpacingMode = mode) }
+    }
+
+    fun importWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val path = galleryManager.importWallpaper(uri)
+            if (!path.isNullOrBlank()) {
+                updateState { it.copy(wallpaperPath = path) }
+                showToast("배경화면을 적용했습니다")
+            } else {
+                showToast("배경화면 불러오기에 실패했습니다")
+            }
+        }
+    }
+
+    fun clearWallpaper() {
+        galleryManager.clearWallpaper()
+        updateState { it.copy(wallpaperPath = "") }
+        showToast("기본 배경으로 복원했습니다")
+    }
+
+    fun setWallpaperBlur(blurDp: Int) {
+        updateState { it.copy(wallpaperBlurDp = blurDp.coerceIn(0, 24)) }
+    }
+
+    fun setWallpaperDim(alpha: Float) {
+        updateState { it.copy(wallpaperDimAlpha = alpha.coerceIn(0f, 0.7f)) }
+    }
+
+    fun setCompanionEnabled(enabled: Boolean) {
+        if (!enabled) voiceSessionController.stopSession("companion_disabled")
+        updateState { it.copy(companionEnabled = enabled) }
+    }
+
+    fun setCompanionInteractive(interactive: Boolean) {
+        updateState { it.copy(companionInteractive = interactive) }
+    }
+
+    fun setCompanionCharacter(character: com.personal.foldbento.model.CompanionCharacter) {
+        toggleCompanionCharacter(character)
+    }
+
+    fun toggleCompanionCharacter(character: com.personal.foldbento.model.CompanionCharacter) {
+        updateState { st ->
+            val current = st.activeCompanionCharacters()
+            val next = if (character in current) {
+                if (current.size > 1) current - character else current
+            } else {
+                current + character
+            }
+            val primary = if (character in next) character else next.first()
+            st.copy(
+                companionCharacter = primary,
+                companionCharacters = next
+            )
+        }
+    }
+
+    fun toggleAllCompanionCharacters() {
+        updateState { st ->
+            val current = st.activeCompanionCharacters()
+            val all = com.personal.foldbento.model.CompanionCharacter.entries.toList()
+            val next = if (current.size >= all.size) listOf(st.companionCharacter) else all
+            st.copy(
+                companionCharacter = next.first(),
+                companionCharacters = next
+            )
+        }
+    }
+
+    fun setCompanionOutfit(outfit: com.personal.foldbento.model.CompanionOutfit) {
+        updateState { it.copy(companionOutfit = outfit) }
+    }
+
+    fun setCompanionHeightDp(heightDp: Float) {
+        updateState { it.copy(companionHeightDp = heightDp.coerceIn(56f, 112f)) }
+    }
+
+    fun setCompanionCatHeightDp(heightDp: Float) {
+        updateState { it.copy(companionCatHeightDp = heightDp.coerceIn(48f, 100f)) }
+    }
+
+    fun setCompanionCustomName(name: String) {
+        updateState { it.copy(companionCustomName = name.take(16)) }
+    }
+
+    fun setCompanionActivityLevel(level: Float) {
+        updateState { it.copy(companionActivityLevel = level.coerceIn(0.10f, 0.80f)) }
+    }
+
+    fun setCompanionReducedMotion(reduced: Boolean) {
+        updateState { it.copy(companionReducedMotion = reduced) }
+    }
+
+    fun setCompanionDebugOverlay(debug: Boolean) {
+        updateState { it.copy(companionDebugOverlay = debug) }
+    }
+
+    fun toggleCompanionExcludedBlock(blockId: String) {
+        updateState { st ->
+            val next = if (blockId in st.companionExcludedBlockIds) {
+                st.companionExcludedBlockIds - blockId
+            } else {
+                st.companionExcludedBlockIds + blockId
+            }
+            st.copy(companionExcludedBlockIds = next)
+        }
+    }
+
+    fun recordRecentApp(packageName: String) {
+        if (packageName.isBlank()) return
+        updateState { st ->
+            val updated = (listOf(packageName) + st.recentPackages.filterNot { it == packageName }).take(8)
+            st.copy(recentPackages = updated)
+        }
+    }
+
+    fun toggleHideApp(packageName: String) {
+        updateState { st ->
+            val hidden = if (packageName in st.hiddenPackages) {
+                st.hiddenPackages - packageName
+            } else {
+                st.hiddenPackages + packageName
+            }
+            st.copy(hiddenPackages = hidden)
+        }
+    }
+
+    fun unhideAllApps() {
+        updateState { it.copy(hiddenPackages = emptyList()) }
+        showToast("숨긴 앱을 모두 복원했습니다")
+    }
+
+    fun setGlobalAppBoxStyle(style: AppBoxStyle) {
+        updateState { st ->
+            st.copy(
+                globalAppBoxStyle = style,
+                blocks = st.blocks.map { blk ->
+                    if (blk.type == BlockType.PINNED_APPS || blk.type == BlockType.APP_FOLDER) {
+                        blk.copy(appBoxStyle = style)
+                    } else blk
+                }
+            )
+        }
+    }
+
+    fun selectDate(date: LocalDate) {
+        _selectedDate.value = date
+        refreshCalendarEvents()
+    }
+
+    fun onPermissionsUpdated() {
+        _hasCalendarPermission.value = calendarReader.hasCalendarPermission()
+        _hasMediaPermission.value = galleryManager.hasMediaImagesPermission()
+        _hasLocationPermission.value = weatherRepo.hasLocationPermission(getApplication())
+        _hasRecordAudioPermission.value = voiceAudioEngine.hasRecordPermission()
+        refreshCalendarEvents()
+        if (_state.value.voiceSettings.scheduleReadEnabled && _hasCalendarPermission.value) {
+            refreshVisibleDeviceCalendars()
+        }
+        refreshAllRandomGalleryBlocks()
+        refreshAllWeatherBlocks(forceCurrentLocation = true)
+    }
+
+    fun refreshCalendarEvents() {
+        viewModelScope.launch {
+            _hasCalendarPermission.value = calendarReader.hasCalendarPermission()
+            _calendarEvents.value = calendarReader.loadEventsForDate(_selectedDate.value)
+            val baseDate = minOf(LocalDate.now(), _selectedDate.value)
+            _upcomingCalendarEvents.value = calendarReader.loadUpcomingEvents(baseDate, days = 16)
+        }
+    }
+
+    fun refreshWeatherForCity(city: String) {
+        if (city == WeatherRepository.CURRENT_LOCATION_KEY) {
+            refreshCurrentLocationWeather(force = true)
+            return
+        }
+        val clean = city.trim().ifBlank { "서울" }
+        viewModelScope.launch {
+            val snap = weatherRepo.fetchWeather(clean)
+            _weatherMap.update { it + (clean to snap) }
+        }
+    }
+
+    fun refreshCurrentLocationWeather(force: Boolean = false) {
+        viewModelScope.launch {
+            _hasLocationPermission.value = weatherRepo.hasLocationPermission(getApplication())
+            if (!_hasLocationPermission.value) return@launch
+            val snap = weatherRepo.fetchWeatherForCurrentLocation(getApplication(), forceRefresh = force)
+            _weatherMap.update { it + (WeatherRepository.CURRENT_LOCATION_KEY to snap) }
+        }
+    }
+
+    fun refreshAllWeatherBlocks(forceCurrentLocation: Boolean = false) {
+        val weatherBlocks = _state.value.blocks.filter { it.type == BlockType.WEATHER_CARD }
+        if (weatherBlocks.any { it.weatherUseCurrentLocation }) {
+            refreshCurrentLocationWeather(force = forceCurrentLocation)
+        }
+        val cities = weatherBlocks
+            .filterNot { it.weatherUseCurrentLocation }
+            .map { it.weatherCity.ifBlank { "서울" } }
+            .distinct()
+        cities.forEach { refreshWeatherForCity(it) }
+    }
+
+    private fun refreshAllRandomGalleryBlocks() {
+        viewModelScope.launch {
+            if (!galleryManager.hasMediaImagesPermission()) return@launch
+            val photoBlocks = _state.value.blocks.filter {
+                it.type == BlockType.PHOTO_GALLERY && it.photoMode == PhotoMode.DEVICE_RANDOM
+            }
+            photoBlocks.forEach { block ->
+                if (_deviceRandomPhotos.value[block.id] == null) {
+                    val uri = galleryManager.pickRandomDevicePhotoUri()
+                    _deviceRandomPhotos.update { it + (block.id to uri) }
+                }
+            }
+        }
+    }
+
+    fun shuffleGalleryBlock(blockId: String) {
+        val block = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        if (block.photoMode == PhotoMode.DEVICE_RANDOM) {
+            viewModelScope.launch {
+                val uri = galleryManager.pickRandomDevicePhotoUri()
+                _deviceRandomPhotos.update { it + (blockId to uri) }
+            }
+        } else if (block.pickedImagePaths.size > 1) {
+            val current = _pickedPhotoIndices.value[blockId] ?: 0
+            val next = (current + 1) % block.pickedImagePaths.size
+            _pickedPhotoIndices.update { it + (blockId to next) }
+        }
+    }
+
+    fun importPickedImages(blockId: String, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val paths = galleryManager.importPickedImages(uris)
+            if (paths.isNotEmpty()) {
+                updateBlock(blockId) { blk ->
+                    blk.copy(
+                        photoMode = PhotoMode.PICKED,
+                        pickedImagePaths = paths
+                    )
+                }
+                _pickedPhotoIndices.update { it + (blockId to 0) }
+                showToast("사진 ${paths.size}장을 갤러리 카드에 저장했습니다")
+            }
+        }
+    }
+
+    fun addBlock(
+        foldMode: FoldMode,
+        tabId: String,
+        type: BlockType,
+        appWidgetId: Int = -1,
+        widgetLabel: String = "",
+        calendarDisplayStyle: CalendarDisplayStyle = CalendarDisplayStyle.COMPACT_WEEK,
+        mirrorToOtherFold: Boolean = false
+    ): DashboardBlock {
+        pushUndoSnapshot()
+        val created = createBlockInstance(foldMode, tabId, type, appWidgetId, widgetLabel, calendarDisplayStyle)
+        val extraMirror = if (mirrorToOtherFold && type != BlockType.SYSTEM_WIDGET) {
+            val otherFold = if (foldMode == FoldMode.COVER) FoldMode.MAIN else FoldMode.COVER
+            val otherCol = if (otherFold == FoldMode.MAIN) {
+                val cur = _state.value.blocks.filter { it.foldMode == otherFold && it.tabId == tabId }
+                if (cur.count { it.column == 1 } < cur.count { it.column == 0 }) 1 else 0
+            } else 0
+            val otherOrder = (_state.value.blocks
+                .filter { it.foldMode == otherFold && it.tabId == tabId && it.column == otherCol }
+                .maxOfOrNull { it.order } ?: -1) + 1
+            created.copy(
+                id = UUID.randomUUID().toString(),
+                foldMode = otherFold,
+                column = otherCol,
+                order = otherOrder
+            )
+        } else null
+
+        updateState {
+            it.copy(blocks = it.blocks + listOfNotNull(created, extraMirror))
+        }
+        if (type == BlockType.PHOTO_GALLERY) shuffleGalleryBlock(created.id)
+        if (type == BlockType.WEATHER_CARD) refreshWeatherForCity(created.weatherCity)
+        return created
+    }
+
+    private fun createBlockInstance(
+        foldMode: FoldMode,
+        tabId: String,
+        type: BlockType,
+        appWidgetId: Int = -1,
+        widgetLabel: String = "",
+        calendarDisplayStyle: CalendarDisplayStyle = CalendarDisplayStyle.COMPACT_WEEK
+    ): DashboardBlock {
+        val currentInTab = _state.value.blocks.filter { it.foldMode == foldMode && it.tabId == tabId }
+        val targetCol = if (foldMode == FoldMode.MAIN) {
+            val leftCount = currentInTab.count { it.column == 0 }
+            val rightCount = currentInTab.count { it.column == 1 }
+            if (rightCount < leftCount) 1 else 0
+        } else 0
+        val nextOrder = (currentInTab.filter { it.column == targetCol }.maxOfOrNull { it.order } ?: -1) + 1
+        val pkgSet = _installedApps.value.map { it.packageName }.toSet()
+        val boxStyle = _state.value.globalAppBoxStyle
+
+        return when (type) {
+            BlockType.CUSTOM_TITLE -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "BAUMAN",
+                subtitle = "직접 수정할 수 있는 타이틀 카드",
+                cardStyle = CardStyle.LIGHT,
+                titleLayout = TitleLayoutStyle.POSTER
+            )
+            BlockType.CLOCK_DATE -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "BAUMAN // BOARD-01",
+                subtitle = "SYS NOMINAL",
+                use24Hour = true
+            )
+            BlockType.WEATHER_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "WTH // SEOUL",
+                weatherCity = "서울",
+                weatherAppPackage = weatherRepo.detectDefaultWeatherPackage(pkgSet)
+            )
+            BlockType.MEDIA_PLAYER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "MEDIA // DECK",
+                mediaAppPackage = mediaControlHelper.detectDefaultMusicPackage(pkgSet)
+            )
+            BlockType.PINNED_APPS -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "QUICK LAUNCH",
+                appPackages = appsRepo.detectSuggestedHomePackages(_installedApps.value),
+                appBoxStyle = boxStyle
+            )
+            BlockType.APP_FOLDER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "새 그룹 폴더",
+                appPackages = _installedApps.value.take(4).map { it.packageName },
+                appBoxStyle = boxStyle,
+                folderLayoutStyle = FolderLayoutStyle.COMPACT_2X2,
+                largeFolderIcons = true
+            )
+            BlockType.CALENDAR_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = when (calendarDisplayStyle) {
+                    CalendarDisplayStyle.LARGE_SCHEDULE -> "오늘의 일정을\n확인하세요"
+                    CalendarDisplayStyle.MONTH_GRID -> "월간 달력"
+                    CalendarDisplayStyle.COMPACT_WEEK -> "달력"
+                },
+                calendarSource = CalendarSource.DEFAULT,
+                calendarDisplayStyle = calendarDisplayStyle
+            )
+            BlockType.TODO_CARD -> {
+                val hasDefaultTodo = _state.value.blocks.any { it.type == BlockType.TODO_CARD && it.todoListId == "default" }
+                DashboardBlock(
+                    id = UUID.randomUUID().toString(),
+                    foldMode = foldMode,
+                    tabId = tabId,
+                    column = targetCol,
+                    order = nextOrder,
+                    widthSpan = 2,
+                    type = type,
+                    title = "할 일",
+                    todoSource = TodoSource.BUILTIN,
+                    todoListId = if (hasDefaultTodo) "list_${UUID.randomUUID().toString().take(6)}" else "default"
+                )
+            }
+            BlockType.MEMO_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "QUICK MEMO",
+                memoText = "탭해서 바로 메모를 남겨보세요."
+            )
+            BlockType.DDAY_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "목표 D-DAY",
+                ddayTargetIso = LocalDate.now().plusDays(14).toString()
+            )
+            BlockType.PHOTO_GALLERY -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "CAM-01 // GALLERY",
+                photoMode = PhotoMode.DEVICE_RANDOM,
+                photoCaption = "오늘의 한 장",
+                heightDp = 175
+            )
+            BlockType.FOCUS_TIMER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "CHRONO // 25M",
+                subtitle = "DEEP FOCUS SESSION",
+                cardStyle = CardStyle.DARK
+            )
+            BlockType.THEME_SWITCH -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "테마 스위치"
+            )
+            BlockType.SYSTEM_WIDGET -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = widgetLabel.ifBlank { "외부 위젯" },
+                appWidgetId = appWidgetId,
+                widgetLabel = widgetLabel,
+                heightDp = 220
+            )
+            BlockType.QUICK_SEARCH -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "QUICK SEARCH"
+            )
+            BlockType.HABIT_TRACKER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "매일 습관 체크",
+                subtitle = "HABIT // DOT MATRIX"
+            )
+            BlockType.DEVICE_STATS -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "SYS // TELEMETRY"
+            )
+            BlockType.WEB_SHORTCUT -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "LEENDER",
+                subtitle = "웹앱 · 바로가기",
+                shortcutUrl = "https://plan.leender.app/"
+            )
+            BlockType.PROJECT_TRACKER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "개인 프로젝트",
+                subtitle = "PROJECT",
+                cardStyle = CardStyle.DARK,
+                projectDueLabel = "이번 주",
+                projectSteps = listOf(
+                    com.personal.foldbento.model.ProjectStep(UUID.randomUUID().toString(), "기획 및 아이디어 정리", done = true),
+                    com.personal.foldbento.model.ProjectStep(UUID.randomUUID().toString(), "핵심 시안 완성", done = false),
+                    com.personal.foldbento.model.ProjectStep(UUID.randomUUID().toString(), "최종 점검 및 마무리", done = false)
+                )
+            )
+            BlockType.UP_NEXT_TIMELINE -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "다음 일정",
+                subtitle = "UP NEXT",
+                cardStyle = CardStyle.DARK,
+                calendarSource = CalendarSource.DEFAULT,
+                upNextDisplayStyle = com.personal.foldbento.model.UpNextDisplayStyle.COUNTDOWN_CARD
+            )
+            BlockType.METRIC_COUNTER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "오늘의 목표",
+                subtitle = "DAILY METRIC",
+                metricDisplayStyle = com.personal.foldbento.model.MetricDisplayStyle.SEMI_ARC,
+                metricValue = 650,
+                metricTarget = 1000,
+                metricStep = 50,
+                metricUnit = "kcal"
+            )
+        }
+    }
+
+    fun toggleNextProjectStep(blockId: String) {
+        updateBlock(blockId) { blk ->
+            val nextIdx = blk.projectSteps.indexOfFirst { !it.done }
+            if (nextIdx >= 0) {
+                blk.copy(
+                    projectSteps = blk.projectSteps.mapIndexed { idx, step ->
+                        if (idx == nextIdx) step.copy(done = true) else step
+                    }
+                )
+            } else {
+                blk
+            }
+        }
+    }
+
+    fun adjustMetricValue(blockId: String, delta: Int) {
+        updateBlock(blockId) { blk ->
+            val nextVal = (blk.metricValue + delta).coerceAtLeast(0)
+            blk.copy(metricValue = nextVal)
+        }
+    }
+
+    private fun pushUndoSnapshot() {
+        undoStack.addLast(_state.value.blocks)
+        while (undoStack.size > 15) undoStack.removeFirst()
+        _canUndo.value = undoStack.isNotEmpty()
+    }
+
+    fun undoLayoutChange() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        _canUndo.value = undoStack.isNotEmpty()
+        updateState { it.copy(blocks = prev) }
+        showToast("이전 배치로 되돌렸습니다")
+    }
+
+    fun updateBlock(blockId: String, transform: (DashboardBlock) -> DashboardBlock) {
+        updateState { st ->
+            st.copy(blocks = st.blocks.map { if (it.id == blockId) transform(it) else it })
+        }
+    }
+
+    fun toggleBlockWidthSpan(blockId: String) {
+        pushUndoSnapshot()
+        updateBlock(blockId) { blk ->
+            blk.copy(widthSpan = if (blk.widthSpan == 1) 2 else 1)
+        }
+    }
+
+    fun deleteBlock(blockId: String) {
+        val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        pushUndoSnapshot()
+        if (target.type == BlockType.SYSTEM_WIDGET && target.appWidgetId >= 0) {
+            widgetHostManager.deleteWidgetId(target.appWidgetId)
+        }
+        updateState { st ->
+            st.copy(blocks = st.blocks.filterNot { it.id == blockId })
+        }
+    }
+
+    fun duplicateBlock(blockId: String) {
+        val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        if (target.type == BlockType.SYSTEM_WIDGET) {
+            showToast("외부 안드로이드 위젯은 복제할 수 없습니다")
+            return
+        }
+        pushUndoSnapshot()
+        val nextOrder = (_state.value.blocks
+            .filter { it.foldMode == target.foldMode && it.tabId == target.tabId && it.column == target.column }
+            .maxOfOrNull { it.order } ?: -1) + 1
+        val copy = target.copy(
+            id = UUID.randomUUID().toString(),
+            order = nextOrder
+        )
+        updateState { it.copy(blocks = it.blocks + copy) }
+        showToast("위젯을 복제했습니다")
+    }
+
+    fun moveBlockToTab(blockId: String, targetTabId: String) {
+        val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        if (target.tabId == targetTabId) return
+        pushUndoSnapshot()
+        val nextOrder = (_state.value.blocks
+            .filter { it.foldMode == target.foldMode && it.tabId == targetTabId && it.column == 0 }
+            .maxOfOrNull { it.order } ?: -1) + 1
+        updateBlock(blockId) { it.copy(tabId = targetTabId, column = 0, order = nextOrder) }
+        val tabName = _state.value.tabs.firstOrNull { it.id == targetTabId }?.title ?: "다른 탭"
+        showToast("'$tabName' 탭으로 이동했습니다")
+    }
+
+    fun moveBlock(blockId: String, delta: Int) {
+        val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        val siblings = _state.value.blocks
+            .filter { it.foldMode == target.foldMode && it.tabId == target.tabId && it.column == target.column }
+            .sortedBy { it.order }
+            .toMutableList()
+        val idx = siblings.indexOfFirst { it.id == blockId }
+        val newIdx = (idx + delta).coerceIn(0, siblings.lastIndex)
+        if (idx == -1 || idx == newIdx) return
+        pushUndoSnapshot()
+        val moved = siblings.removeAt(idx)
+        siblings.add(newIdx, moved)
+        val reindexed = siblings.mapIndexed { i, b -> b.id to i }.toMap()
+        updateState { st ->
+            st.copy(blocks = st.blocks.map { b -> reindexed[b.id]?.let { b.copy(order = it) } ?: b })
+        }
+    }
+
+    fun swapBlockColumn(blockId: String) {
+        val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
+        pushUndoSnapshot()
+        val nextCol = if (target.column == 0) 1 else 0
+        val nextOrder = (_state.value.blocks
+            .filter { it.foldMode == target.foldMode && it.tabId == target.tabId && it.column == nextCol }
+            .maxOfOrNull { it.order } ?: -1) + 1
+        updateState { st ->
+            st.copy(
+                blocks = st.blocks.map {
+                    if (it.id == blockId) it.copy(column = nextCol, order = nextOrder) else it
+                }
+            )
+        }
+    }
+
+    fun adjustBlockHeight(blockId: String, deltaDp: Int) {
+        updateBlock(blockId) { blk ->
+            blk.copy(heightDp = (blk.heightDp + deltaDp).coerceIn(110, 520))
+        }
+    }
+
+    fun setBlockHeightDp(blockId: String, newHeightDp: Int) {
+        updateBlock(blockId) { blk ->
+            blk.copy(heightDp = newHeightDp.coerceIn(110, 520))
+        }
+    }
+
+    fun toggleHabitDate(blockId: String, dateIso: String = LocalDate.now().toString()) {
+        updateBlock(blockId) { blk ->
+            val current = blk.habitCompletedDates
+            val next = if (dateIso in current) current - dateIso else (current + dateIso).takeLast(90)
+            blk.copy(habitCompletedDates = next)
+        }
+    }
+
+    fun pinAppToTab(packageName: String, foldMode: FoldMode, tabId: String = "home") {
+        val existingPinned = _state.value.blocks.firstOrNull {
+            it.foldMode == foldMode && it.tabId == tabId && it.type == BlockType.PINNED_APPS
+        }
+        if (existingPinned != null) {
+            if (packageName in existingPinned.appPackages) {
+                showToast("이미 홈에 고정된 앱입니다")
+                return
+            }
+            updateBlock(existingPinned.id) { it.copy(appPackages = it.appPackages + packageName) }
+            showToast("홈 화면에 고정했습니다")
+        } else {
+            val created = addBlock(foldMode, tabId, BlockType.PINNED_APPS)
+            updateBlock(created.id) { it.copy(appPackages = listOf(packageName)) }
+            showToast("홈에 고정 앱 카드를 추가했습니다")
+        }
+    }
+
+    fun addCustomTab(title: String, iconKey: TabIconKey) {
+        val id = "tab_${UUID.randomUUID().toString().take(6)}"
+        val newTab = DashboardTab(id = id, title = title.ifBlank { "보드" }, iconKey = iconKey)
+        updateState { st ->
+            val appsIdx = st.tabs.indexOfFirst { it.isAppsDrawer }
+            val updated = st.tabs.toMutableList()
+            if (appsIdx >= 0) updated.add(appsIdx, newTab) else updated.add(newTab)
+            st.copy(tabs = updated)
+        }
+        _activeTabId.value = id
+        addBlock(FoldMode.COVER, id, BlockType.CUSTOM_TITLE)
+        addBlock(FoldMode.MAIN, id, BlockType.CUSTOM_TITLE)
+        showToast("새 탭이 추가되었습니다")
+    }
+
+    fun deleteTab(tabId: String) {
+        val tabs = _state.value.tabs
+        val target = tabs.firstOrNull { it.id == tabId } ?: return
+        if (target.isAppsDrawer || tabs.size <= 2) {
+            showToast("기본 필수 탭은 삭제할 수 없습니다")
+            return
+        }
+        _state.value.blocks
+            .filter { it.tabId == tabId && it.type == BlockType.SYSTEM_WIDGET && it.appWidgetId >= 0 }
+            .forEach { widgetHostManager.deleteWidgetId(it.appWidgetId) }
+
+        updateState { st ->
+            st.copy(
+                tabs = st.tabs.filterNot { it.id == tabId },
+                blocks = st.blocks.filterNot { it.tabId == tabId }
+            )
+        }
+        if (_activeTabId.value == tabId) {
+            _activeTabId.value = _state.value.tabs.first().id
+        }
+    }
+
+    fun copyTabLayoutToOtherFold(fromFold: FoldMode, tabId: String) {
+        val toFold = if (fromFold == FoldMode.COVER) FoldMode.MAIN else FoldMode.COVER
+        val sourceBlocks = _state.value.blocks
+            .filter { it.foldMode == fromFold && it.tabId == tabId && it.type != BlockType.SYSTEM_WIDGET }
+            .sortedWith(compareBy({ it.column }, { it.order }))
+
+        pushUndoSnapshot()
+        val cloned = sourceBlocks.mapIndexed { idx, blk ->
+            blk.copy(
+                id = UUID.randomUUID().toString(),
+                foldMode = toFold,
+                column = if (toFold == FoldMode.MAIN) idx % 2 else 0,
+                order = if (toFold == FoldMode.MAIN) idx / 2 else idx
+            )
+        }
+        updateState { st ->
+            val kept = st.blocks.filterNot {
+                it.foldMode == toFold && it.tabId == tabId && it.type != BlockType.SYSTEM_WIDGET
+            }
+            st.copy(blocks = kept + cloned)
+        }
+        val destLabel = if (toFold == FoldMode.MAIN) "펼침(Main)" else "닫힘(Cover)"
+        showToast("현재 탭 카드를 $destLabel 화면으로 복사했습니다")
+    }
+
+    fun addTodo(title: String, note: String = "", listId: String = "default") {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val item = TodoItem(
+            id = UUID.randomUUID().toString(),
+            title = clean,
+            note = note.trim(),
+            listId = listId
+        )
+        updateState { it.copy(todos = listOf(item) + it.todos) }
+    }
+
+    fun toggleTodo(id: String) {
+        updateState { st ->
+            st.copy(todos = st.todos.map { if (it.id == id) it.copy(done = !it.done) else it })
+        }
+    }
+
+    fun updateTodo(id: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        updateState { st ->
+            st.copy(todos = st.todos.map { if (it.id == id) it.copy(title = clean) else it })
+        }
+    }
+
+    fun deleteTodo(id: String) {
+        updateState { st ->
+            st.copy(todos = st.todos.filterNot { it.id == id })
+        }
+    }
+
+    fun exportBackupJson(): String = launcherRepo.exportJson(_state.value)
+
+    fun importBackupJson(raw: String) {
+        launcherRepo.importJson(raw)
+            .onSuccess { restored ->
+                _state.value = restored
+                viewModelScope.launch { launcherRepo.saveState(restored) }
+                if (restored.tabs.none { it.id == _activeTabId.value }) {
+                    _activeTabId.value = restored.tabs.first().id
+                }
+                refreshAllWeatherBlocks()
+                showToast("레이아웃 백업을 복원했습니다")
+            }
+            .onFailure {
+                showToast("백업 파일을 읽을 수 없습니다")
+            }
+    }
+
+    // ===== Voice AI Companion & Read-Only Calendar Controls (Spec Sections 1, 2, 3, 5) =====
+
+    fun hasVoiceKey(provider: com.personal.foldbento.voice.VoiceProvider): Boolean =
+        voiceKeyVault.hasKey(provider)
+
+    fun isVoiceKeyPersisted(provider: com.personal.foldbento.voice.VoiceProvider): Boolean =
+        voiceKeyVault.isPersistedOnDevice(provider)
+
+    fun isVoiceDoubleTapReady(): Boolean =
+        voiceSessionController.isReadyForDoubleTap(_state.value.voiceSettings)
+
+    fun updateVoiceSettings(transform: (com.personal.foldbento.voice.VoiceSettings) -> com.personal.foldbento.voice.VoiceSettings) {
+        val old = _state.value.voiceSettings
+        val next = transform(old)
+        if (old.enabled && !next.enabled) {
+            voiceSessionController.stopSession("voice_disabled")
+        } else if (old.provider != next.provider) {
+            voiceSessionController.stopSession("provider_switched")
+        }
+        if (old.saveKeyOnDevice && !next.saveKeyOnDevice) {
+            // Immediately wipe encrypted key file from disk when switching back to memory-only mode!
+            voiceKeyVault.clearAllPersistedKeys()
+            _voiceKeyVersion.update { it + 1 }
+        } else if (!old.saveKeyOnDevice && next.saveKeyOnDevice) {
+            // Persist any currently loaded memory keys cleanly with Keystore AES-256-GCM
+            com.personal.foldbento.voice.VoiceProvider.entries.forEach { p ->
+                val cur = voiceKeyVault.getKey(p)
+                if (!cur.isNullOrBlank()) voiceKeyVault.setKey(p, cur, persistOnDevice = true)
+            }
+            _voiceKeyVersion.update { it + 1 }
+        }
+        updateState { it.copy(voiceSettings = next) }
+        voiceAudioEngine.setOutputGain(next.outputGain)
+        if (next.scheduleReadEnabled && scheduleDataSource.hasCalendarPermission()) {
+            refreshVisibleDeviceCalendars()
+        }
+    }
+
+    fun saveVoiceApiKey(provider: com.personal.foldbento.voice.VoiceProvider, rawKey: String) {
+        val persist = _state.value.voiceSettings.saveKeyOnDevice
+        voiceSessionController.onKeyUpdated(provider, rawKey, persistOnDevice = persist)
+        _voiceKeyVersion.update { it + 1 }
+        _voiceVerifyFeedback.value = if (rawKey.trim().isNotEmpty()) {
+            if (persist) "${provider.displayName} 키가 이 기기에 암호화 저장되었습니다."
+            else "${provider.displayName} 키가 메모리에 적용되었습니다 (앱 종료 시 삭제)."
+        } else {
+            "${provider.displayName} 키가 삭제되었습니다."
+        }
+    }
+
+    fun deleteVoiceApiKey(provider: com.personal.foldbento.voice.VoiceProvider) {
+        voiceSessionController.onKeyDeleted(provider)
+        _voiceKeyVersion.update { it + 1 }
+        _voiceVerifyFeedback.value = "${provider.displayName} 자격 증명을 이 기기에서 삭제했습니다. 원래 발급받은 API 키는 제공사 콘솔에서 별도 폐기·재발급할 수 있습니다."
+    }
+
+    fun clearVoiceVerifyFeedback() {
+        _voiceVerifyFeedback.value = null
+    }
+
+    /**
+     * Lightweight HTTPS GET /models check: ZERO mic recording, ZERO calendar access, ZERO paid voice session.
+     */
+    fun verifyVoiceConnection(provider: com.personal.foldbento.voice.VoiceProvider, candidateKey: String = "") {
+        val keyToCheck = candidateKey.trim().ifBlank { voiceKeyVault.getKey(provider).orEmpty() }
+        if (keyToCheck.isBlank()) {
+            voiceSessionController.setProviderStatus(provider, com.personal.foldbento.voice.VoiceConnectionStatus.UNREGISTERED)
+            _voiceVerifyFeedback.value = "먼저 ${provider.displayName} API 키를 입력해 주세요."
+            return
+        }
+        voiceSessionController.setProviderStatus(provider, com.personal.foldbento.voice.VoiceConnectionStatus.CHECKING)
+        _voiceVerifyFeedback.value = "${provider.displayName} 연결 확인 중..."
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val (status, msg) = com.personal.foldbento.voice.VoiceConnectionVerifier.verify(provider, keyToCheck)
+            voiceSessionController.setProviderStatus(provider, status)
+            _voiceVerifyFeedback.value = msg
+        }
+    }
+
+    fun refreshVisibleDeviceCalendars() {
+        if (!scheduleDataSource.hasCalendarPermission()) {
+            _visibleDeviceCalendars.value = emptyList()
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _visibleDeviceCalendars.value = scheduleDataSource.listVisibleCalendars()
+        }
+    }
+
+    fun toggleVoiceConversation(targetCharacter: com.personal.foldbento.model.CompanionCharacter? = null) {
+        val st = _state.value
+        val active = st.activeCompanionCharacters()
+        val chosen = targetCharacter ?: st.companionCharacter
+        val name = if (active.size == 1) {
+            st.companionCustomName.trim().ifBlank { chosen.label }
+        } else {
+            chosen.label
+        }
+        voiceSessionController.toggleSession(st.voiceSettings, name)
+    }
+
+    fun toggleVoiceMute() {
+        voiceSessionController.toggleMute()
+    }
+
+    fun stopVoiceConversation(reason: String = "manual") {
+        voiceSessionController.stopSession(reason)
+    }
+
+    fun clearVoiceConversationMemory() {
+        voiceSessionController.clearAllConversationMemory()
+        showToast("저장된 대화 기억을 모두 삭제했습니다")
+    }
+
+    fun testVoiceSpeaker() {
+        voiceAudioEngine.setOutputGain(_state.value.voiceSettings.outputGain)
+        voiceAudioEngine.playTestTone { diag ->
+            viewModelScope.launch {
+                showToast(diag)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceSessionController.stopSession("viewmodel_cleared")
+    }
+
+    private var saveJob: kotlinx.coroutines.Job? = null
+
+    private fun updateState(transform: (LauncherState) -> LauncherState) {
+        val next = transform(_state.value)
+        _state.value = next
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(160L)
+            launcherRepo.saveState(_state.value)
+        }
+    }
+}

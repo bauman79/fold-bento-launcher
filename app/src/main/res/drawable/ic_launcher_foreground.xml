@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Bento grid mark -->
+    <path
+        android:fillColor="#F5F3EE"
+        android:pathData="M28,28 h22 a5,5 0 0 1 5,5 v22 a5,5 0 0 1 -5,5 h-22 a5,5 0 0 1 -5,-5 v-22 a5,5 0 0 1 5,-5 z" />
+    <path
+        android:fillColor="#DCE4DA"
+        android:pathData="M63,28 h17 a5,5 0 0 1 5,5 v10 a5,5 0 0 1 -5,5 h-17 a5,5 0 0 1 -5,-5 v-10 a5,5 0 0 1 5,-5 z" />
+    <path
+        android:fillColor="#F2CB57"
+        android:pathData="M63,53 h17 a5,5 0 0 1 5,5 v22 a5,5 0 0 1 -5,5 h-17 a5,5 0 0 1 -5,-5 v-22 a5,5 0 0 1 5,-5 z" />
+    <path
+        android:fillColor="#DCE4DA"
+        android:pathData="M28,65 h22 a5,5 0 0 1 5,5 v10 a5,5 0 0 1 -5,5 h-22 a5,5 0 0 1 -5,-5 v-10 a5,5 0 0 1 5,-5 z" />
+</vector>

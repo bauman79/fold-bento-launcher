@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude encrypted voice API key vault from Android Auto Backup -->
+    <exclude domain="file" path="voice_vault.bin" />
+    <exclude domain="file" path="voice_conversation_memory.json" />
+    <exclude domain="sharedpref" path="voice_vault_prefs.xml" />
+</full-backup-content>

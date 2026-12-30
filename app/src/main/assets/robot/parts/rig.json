@@ -1,0 +1,109 @@
+{
+  "version": 2,
+  "parts": {
+    "head_front.png": {
+      "width": 139,
+      "height": 123
+    },
+    "head_side.png": {
+      "width": 114,
+      "height": 116
+    },
+    "head_raincoat_front.png": {
+      "width": 139,
+      "height": 136
+    },
+    "head_raincoat_side.png": {
+      "width": 114,
+      "height": 116
+    },
+    "head_stealth_front.png": {
+      "width": 139,
+      "height": 123
+    },
+    "head_stealth_side.png": {
+      "width": 114,
+      "height": 116
+    },
+    "head_sport_front.png": {
+      "width": 139,
+      "height": 123
+    },
+    "head_sport_side.png": {
+      "width": 114,
+      "height": 116
+    },
+    "torso_hoodie.png": {
+      "width": 63,
+      "height": 68
+    },
+    "arm_hoodie.png": {
+      "width": 30,
+      "height": 72
+    },
+    "leg_hoodie.png": {
+      "width": 40,
+      "height": 53
+    },
+    "torso_suit.png": {
+      "width": 60,
+      "height": 75
+    },
+    "arm_suit.png": {
+      "width": 33,
+      "height": 80
+    },
+    "leg_suit.png": {
+      "width": 40,
+      "height": 62
+    },
+    "torso_outdoor.png": {
+      "width": 111,
+      "height": 81
+    },
+    "arm_outdoor.png": {
+      "width": 30,
+      "height": 75
+    },
+    "leg_outdoor.png": {
+      "width": 43,
+      "height": 63
+    },
+    "torso_raincoat.png": {
+      "width": 69,
+      "height": 86
+    },
+    "arm_raincoat.png": {
+      "width": 25,
+      "height": 78
+    },
+    "leg_raincoat.png": {
+      "width": 41,
+      "height": 60
+    },
+    "torso_stealth.png": {
+      "width": 63,
+      "height": 68
+    },
+    "arm_stealth.png": {
+      "width": 30,
+      "height": 72
+    },
+    "leg_stealth.png": {
+      "width": 40,
+      "height": 53
+    },
+    "torso_sport.png": {
+      "width": 63,
+      "height": 68
+    },
+    "arm_sport.png": {
+      "width": 30,
+      "height": 72
+    },
+    "leg_sport.png": {
+      "width": 40,
+      "height": 53
+    }
+  }
+}

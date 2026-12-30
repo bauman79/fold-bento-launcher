@@ -1,0 +1,8 @@
+{
+  "refWidth": 329, "refHeight": 259,
+  "tail": {"w":79,"h":141,"pivotU":0.840,"pivotV":0.880,"attachX":-0.240,"attachY":-0.060},
+  "legHind": {"w":62,"h":105,"pivotU":0.560,"pivotV":0.160,"attachX":-0.200,"attachY":0.080},
+  "legFront": {"w":59,"h":116,"pivotU":0.480,"pivotV":0.150,"attachX":0.210,"attachY":0.070},
+  "torso": {"w":218,"h":119,"pivotU":0.493,"pivotV":0.528},
+  "head": {"w":135,"h":139,"pivotU":0.374,"pivotV":0.775,"attachX":0.240,"attachY":-0.120}
+}

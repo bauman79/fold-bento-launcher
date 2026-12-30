@@ -1,0 +1,1788 @@
+package com.personal.foldbento
+
+import android.app.Activity
+import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import coil.compose.AsyncImage
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import com.personal.foldbento.companion.LauncherCompanionLayer
+import com.personal.foldbento.data.WeatherSnapshot
+import com.personal.foldbento.model.BlockType
+import com.personal.foldbento.model.DashboardBlock
+import com.personal.foldbento.model.FoldMode
+import com.personal.foldbento.model.StyleMode
+import com.personal.foldbento.theme.FoldBentoTheme
+import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.theme.MatrixBackgroundOverlay
+import com.personal.foldbento.ui.AddBlockBottomSheet
+import com.personal.foldbento.ui.AppsDrawerScreen
+import com.personal.foldbento.ui.BentoBlockContainer
+import com.personal.foldbento.ui.BlockEditorBottomSheet
+import com.personal.foldbento.ui.FolderPopupDialog
+import com.personal.foldbento.ui.LauncherViewModel
+import com.personal.foldbento.ui.SettingsBottomSheet
+import com.personal.foldbento.ui.WidgetPickerDialog
+import com.personal.foldbento.ui.tabIconVector
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: LauncherViewModel by viewModels()
+
+    private val hasFoldingFeature = MutableStateFlow(false)
+
+    private var pendingWidgetId: Int = -1
+    private var pendingWidgetInfo: AppWidgetProviderInfo? = null
+    private var pendingWidgetFoldMode: FoldMode = FoldMode.COVER
+    private var pendingWidgetTabId: String = "home"
+    private var pendingPhotoBlockId: String? = null
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val info = pendingWidgetInfo
+        val widgetId = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && info != null && widgetId >= 0) {
+            proceedWidgetConfigurationOrAdd(widgetId, info)
+        } else {
+            viewModel.widgetHostManager.deleteWidgetId(widgetId)
+            resetPendingWidget()
+        }
+    }
+
+    private val configureWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val info = pendingWidgetInfo
+        val widgetId = pendingWidgetId
+        if (result.resultCode == Activity.RESULT_OK && info != null && widgetId >= 0) {
+            finalizeWidgetAddition(widgetId, info)
+        } else {
+            viewModel.widgetHostManager.deleteWidgetId(widgetId)
+            resetPendingWidget()
+        }
+    }
+
+    private val pickPhotosLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        val targetId = pendingPhotoBlockId
+        pendingPhotoBlockId = null
+        if (targetId != null && uris.isNotEmpty()) {
+            viewModel.importPickedImages(targetId, uris)
+        }
+    }
+
+    private val pickWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importWallpaper(uri)
+        }
+    }
+
+    private val requestPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onPermissionsUpdated()
+        if (!granted) {
+            viewModel.showToast("권한이 거부되었습니다. 앱 설정에서 변경할 수 있습니다.")
+        }
+    }
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.exportBackupJson().toByteArray(Charsets.UTF_8))
+                }
+                viewModel.showToast("레이아웃 백업 파일을 저장했습니다")
+            }.onFailure {
+                viewModel.showToast("백업 저장에 실패했습니다")
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!raw.isNullOrBlank()) {
+                    viewModel.importBackupJson(raw)
+                }
+            }.onFailure {
+                viewModel.showToast("백업 파일을 열 수 없습니다")
+            }
+        }
+    }
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            viewModel.reloadInstalledApps()
+        }
+    }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                viewModel.stopVoiceConversation("screen_off")
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+        enableEdgeToEdge()
+
+        lifecycleScope.launch {
+            WindowInfoTracker.getOrCreate(this@MainActivity)
+                .windowLayoutInfo(this@MainActivity)
+                .collect { info ->
+                    val folding = info.displayFeatures.filterIsInstance<FoldingFeature>().isNotEmpty()
+                    hasFoldingFeature.value = folding
+                }
+        }
+
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        // Safe Android 14+ (API 34-36) broadcast receiver registration
+        ContextCompat.registerReceiver(this, packageChangeReceiver, pkgFilter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        setContent {
+            val state by viewModel.state.collectAsState()
+            val installedApps by viewModel.installedApps.collectAsState()
+            val activeTabId by viewModel.activeTabId.collectAsState()
+            val editMode by viewModel.editMode.collectAsState()
+            val canUndo by viewModel.canUndo.collectAsState()
+            val selectedDate by viewModel.selectedDate.collectAsState()
+            val calendarEvents by viewModel.calendarEvents.collectAsState()
+            val upcomingCalendarEvents by viewModel.upcomingCalendarEvents.collectAsState()
+            val hasCalPerm by viewModel.hasCalendarPermission.collectAsState()
+            val hasMediaPerm by viewModel.hasMediaPermission.collectAsState()
+            val hasLocationPerm by viewModel.hasLocationPermission.collectAsState()
+            val hasMicPerm by viewModel.hasRecordAudioPermission.collectAsState()
+            val voiceUi by viewModel.voiceUiState.collectAsState()
+            val voiceProviderStatuses by viewModel.voiceProviderStatuses.collectAsState()
+            val visibleCalendars by viewModel.visibleDeviceCalendars.collectAsState()
+            val voiceVerifyFeedback by viewModel.voiceVerifyFeedback.collectAsState()
+            val voiceKeyVersion by viewModel.voiceKeyVersion.collectAsState()
+            val deviceRandomPhotos by viewModel.deviceRandomPhotos.collectAsState()
+            val pickedPhotoIndices by viewModel.pickedPhotoIndices.collectAsState()
+            val weatherMap by viewModel.weatherMap.collectAsState()
+            val toastMessage by viewModel.toastMessage.collectAsState()
+            val foldingPresent by hasFoldingFeature.collectAsState()
+
+            val screenWidthDp = LocalConfiguration.current.screenWidthDp
+            val foldMode = remember(screenWidthDp, foldingPresent) {
+                if (screenWidthDp >= 580 || foldingPresent) FoldMode.MAIN else FoldMode.COVER
+            }
+
+            LaunchedEffect(toastMessage) {
+                toastMessage?.let { msg ->
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    viewModel.clearToast()
+                }
+            }
+
+            FoldBentoTheme(
+                styleMode = state.styleMode,
+                matrixBackground = state.matrixBackground,
+                preset = state.themePreset,
+                darkModeOption = state.darkMode,
+                cardSurfaceStyle = state.cardSurfaceStyle
+            ) {
+                LauncherRootScreen(
+                    viewModel = viewModel,
+                    foldMode = foldMode,
+                    state = state,
+                    installedApps = installedApps,
+                    activeTabId = activeTabId,
+                    editMode = editMode,
+                    canUndo = canUndo,
+                    selectedDate = selectedDate,
+                    calendarEvents = calendarEvents,
+                    upcomingCalendarEvents = upcomingCalendarEvents,
+                    hasCalendarPermission = hasCalPerm,
+                    hasMediaPermission = hasMediaPerm,
+                    hasLocationPermission = hasLocationPerm,
+                    hasMicPermission = hasMicPerm,
+                    voiceUi = voiceUi,
+                    voiceProviderStatuses = voiceProviderStatuses,
+                    visibleCalendars = visibleCalendars,
+                    voiceVerifyFeedback = voiceVerifyFeedback,
+                    voiceKeyVersion = voiceKeyVersion,
+                    deviceRandomPhotos = deviceRandomPhotos,
+                    pickedPhotoIndices = pickedPhotoIndices,
+                    weatherMap = weatherMap,
+                    onRequestCalendarPermission = {
+                        requestPermissionLauncher.launch(android.Manifest.permission.READ_CALENDAR)
+                    },
+                    onRequestMediaPermission = {
+                        requestPermissionLauncher.launch(viewModel.galleryManager.requiredMediaPermission())
+                    },
+                    onRequestLocationPermission = {
+                        requestPermissionLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    },
+                    onRequestMicPermission = {
+                        requestPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    },
+                    onPickPhotosForBlock = { blockId ->
+                        pendingPhotoBlockId = blockId
+                        pickPhotosLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onPickWallpaper = {
+                        pickWallpaperLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onStartWidgetPick = { info, currentFold, currentTabId ->
+                        beginAddSystemWidget(info, currentFold, currentTabId)
+                    },
+                    onExportBackup = {
+                        exportBackupLauncher.launch("fold_bento_backup.json")
+                    },
+                    onImportBackup = {
+                        importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                    onOpenHomeSettings = {
+                        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.widgetHostManager.startListening()
+        viewModel.reloadInstalledApps()
+        viewModel.refreshCalendarEvents()
+        viewModel.refreshAllWeatherBlocks()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        currentFocus?.clearFocus()
+        runCatching {
+            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.stopVoiceConversation("activity_stopped")
+        viewModel.widgetHostManager.stopListening()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        viewModel.stopVoiceConversation("activity_destroyed")
+        runCatching { unregisterReceiver(packageChangeReceiver) }
+        runCatching { unregisterReceiver(screenOffReceiver) }
+    }
+
+    private fun beginAddSystemWidget(info: AppWidgetProviderInfo, foldMode: FoldMode, tabId: String) {
+        val widgetId = viewModel.widgetHostManager.allocateWidgetId()
+        pendingWidgetId = widgetId
+        pendingWidgetInfo = info
+        pendingWidgetFoldMode = foldMode
+        pendingWidgetTabId = tabId
+
+        if (viewModel.widgetHostManager.bindIfAllowed(widgetId, info)) {
+            proceedWidgetConfigurationOrAdd(widgetId, info)
+        } else {
+            bindWidgetLauncher.launch(viewModel.widgetHostManager.createBindIntent(widgetId, info))
+        }
+    }
+
+    private fun proceedWidgetConfigurationOrAdd(widgetId: Int, info: AppWidgetProviderInfo) {
+        val configIntent = viewModel.widgetHostManager.createConfigureIntent(widgetId, info)
+        if (configIntent != null) {
+            runCatching { configureWidgetLauncher.launch(configIntent) }.onFailure { finalizeWidgetAddition(widgetId, info) }
+        } else {
+            finalizeWidgetAddition(widgetId, info)
+        }
+    }
+
+    private fun finalizeWidgetAddition(widgetId: Int, info: AppWidgetProviderInfo) {
+        val label = runCatching { info.loadLabel(packageManager) }.getOrDefault("Android 위젯")
+        viewModel.addBlock(
+            foldMode = pendingWidgetFoldMode,
+            tabId = pendingWidgetTabId,
+            type = BlockType.SYSTEM_WIDGET,
+            appWidgetId = widgetId,
+            widgetLabel = label
+        )
+        viewModel.showToast("'$label' 위젯을 추가했습니다")
+        resetPendingWidget()
+    }
+
+    private fun resetPendingWidget() {
+        pendingWidgetId = -1
+        pendingWidgetInfo = null
+    }
+}
+
+private sealed class PackedRow {
+    data class Full(val block: DashboardBlock) : PackedRow()
+    data class HalfPair(val left: DashboardBlock, val right: DashboardBlock?) : PackedRow()
+
+    fun key(): String = when (this) {
+        is Full -> block.id
+        is HalfPair -> "${left.id}_${right?.id ?: "empty"}"
+    }
+}
+
+/**
+ * Packs ANY consecutive widthSpan == 1 blocks into side-by-side 2-column rows; widthSpan == 2 spans full width!
+ */
+private fun packBlocksIntoRows(blocks: List<DashboardBlock>): List<PackedRow> {
+    val rows = mutableListOf<PackedRow>()
+    var i = 0
+    while (i < blocks.size) {
+        val cur = blocks[i]
+        if (cur.widthSpan == 1) {
+            val next = blocks.getOrNull(i + 1)
+            if (next != null && next.widthSpan == 1) {
+                rows.add(PackedRow.HalfPair(cur, next))
+                i += 2
+            } else {
+                rows.add(PackedRow.HalfPair(cur, null))
+                i += 1
+            }
+        } else {
+            rows.add(PackedRow.Full(cur))
+            i += 1
+        }
+    }
+    return rows
+}
+
+private fun PackedRow.blocks(): List<DashboardBlock> = when (this) {
+    is PackedRow.Full -> listOf(block)
+    is PackedRow.HalfPair -> listOfNotNull(left, right)
+}
+
+private fun PackedRow.compressibleMinHeightDp(): Int? {
+    val blks = blocks()
+    if (blks.size != 1) return null
+    val b = blks.first()
+    return when {
+        b.type == BlockType.CALENDAR_CARD &&
+            b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE -> 285
+        b.type == BlockType.TODO_CARD -> 225
+        b.type == BlockType.PHOTO_GALLERY -> 125
+        else -> null
+    }
+}
+
+private fun PackedRow.stretchPriority(): Int {
+    return blocks().maxOfOrNull { b ->
+        when (b.type) {
+            BlockType.PHOTO_GALLERY -> 6
+            BlockType.CALENDAR_CARD -> if (
+                b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE ||
+                b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.MONTH_GRID
+            ) 5 else 3
+            BlockType.TODO_CARD -> 5
+            BlockType.MEMO_CARD -> 4
+            BlockType.APP_FOLDER -> 4
+            BlockType.DDAY_CARD -> 3
+            BlockType.HABIT_TRACKER -> 3
+            BlockType.PROJECT_TRACKER -> 4
+            BlockType.UP_NEXT_TIMELINE -> 3
+            BlockType.METRIC_COUNTER -> 3
+            BlockType.CLOCK_DATE -> 2
+            BlockType.MEDIA_PLAYER -> 2
+            BlockType.SYSTEM_WIDGET -> 1
+            else -> 1
+        }
+    } ?: 1
+}
+
+private fun PackedRow.preferredMinDp(): Int {
+    return blocks().maxOfOrNull { b ->
+        when (b.type) {
+            BlockType.PHOTO_GALLERY, BlockType.SYSTEM_WIDGET -> b.heightDp.coerceIn(110, 520)
+            else -> 0
+        }
+    } ?: 0
+}
+
+/**
+ * Smart 2-Column Bento Auto-Aligner for Unfolded Fold8 Main Screen:
+ * 1. If the taller column contains a scrollable/flexible card (e.g. Large Schedule Calendar or Todo),
+ *    cleanly bounds its visible height (with smooth internal scrolling) to align with the opposite column's baseline.
+ * 2. If there is still a height mismatch (e.g. Photo Gallery or bottom cards slightly shorter),
+ *    expands the best visual/stretchable row in the shorter column so BOTH columns end on the exact same bottom line.
+ */
+@Composable
+private fun BalancedBentoTwoColumnLayout(
+    leftRows: List<PackedRow>,
+    rightRows: List<PackedRow>,
+    horizontalGap: Dp,
+    verticalGap: Dp,
+    modifier: Modifier = Modifier,
+    renderRow: @Composable (row: PackedRow, baseIdx: Int, fillAssignedHeight: Boolean) -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            leftRows.forEachIndexed { idx, row ->
+                key("L_${row.key()}") {
+                    renderRow(row, idx + 2, true)
+                }
+            }
+            rightRows.forEachIndexed { idx, row ->
+                key("R_${row.key()}") {
+                    renderRow(row, idx + 2, true)
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val hGapPx = horizontalGap.roundToPx()
+        val vGapPx = verticalGap.roundToPx()
+        val totalWidth = constraints.maxWidth.coerceAtLeast(1)
+        val colWidth = ((totalWidth - hGapPx) / 2).coerceAtLeast(1)
+
+        val leftCount = leftRows.size
+        val leftMeasurables = measurables.subList(0, leftCount)
+        val rightMeasurables = measurables.subList(leftCount, measurables.size)
+
+        fun naturalHeightPx(measurable: Measurable, row: PackedRow): Int {
+            val isSystemOnly = row is PackedRow.Full && row.block.type == BlockType.SYSTEM_WIDGET
+            val prefPx = row.preferredMinDp().dp.roundToPx()
+            if (isSystemOnly) return prefPx.coerceAtLeast(110.dp.roundToPx())
+            val intrinsic = runCatching { measurable.maxIntrinsicHeight(colWidth) }.getOrDefault(0)
+            return maxOf(intrinsic, prefPx, 64.dp.roundToPx())
+        }
+
+        val leftHeights = IntArray(leftCount) { i -> naturalHeightPx(leftMeasurables[i], leftRows[i]) }
+        val rightHeights = IntArray(rightRows.size) { i -> naturalHeightPx(rightMeasurables[i], rightRows[i]) }
+
+        fun columnTotal(heights: IntArray): Int {
+            if (heights.isEmpty()) return 0
+            return heights.sum() + (heights.size - 1) * vGapPx
+        }
+
+        if (leftCount > 0 && rightRows.isNotEmpty()) {
+            fun balanceTallerIntoShorter(
+                tallerRows: List<PackedRow>,
+                tallerH: IntArray,
+                shorterRows: List<PackedRow>,
+                shorterH: IntArray
+            ) {
+                var diff = columnTotal(tallerH) - columnTotal(shorterH)
+                if (diff <= 0) return
+
+                // Step 1: Compress scrollable/flexible cards in the taller column first (Large Calendar / Todo / Gallery)
+                val shrinkableIndices = tallerRows.indices.filter { idx ->
+                    val minDp = tallerRows[idx].compressibleMinHeightDp()
+                    minDp != null && tallerH[idx] > minDp.dp.roundToPx()
+                }
+                if (shrinkableIndices.isNotEmpty()) {
+                    val totalShrinkCap = shrinkableIndices.sumOf { idx ->
+                        (tallerH[idx] - tallerRows[idx].compressibleMinHeightDp()!!.dp.roundToPx()).coerceAtLeast(0)
+                    }
+                    val toShrink = minOf(diff, totalShrinkCap)
+                    if (toShrink > 0 && totalShrinkCap > 0) {
+                        var remainingShrink = toShrink
+                        shrinkableIndices.forEachIndexed { pos, idx ->
+                            val cap = (tallerH[idx] - tallerRows[idx].compressibleMinHeightDp()!!.dp.roundToPx()).coerceAtLeast(0)
+                            val share = if (pos == shrinkableIndices.lastIndex) {
+                                minOf(cap, remainingShrink)
+                            } else {
+                                minOf(cap, ((toShrink.toLong() * cap) / totalShrinkCap).toInt())
+                            }
+                            tallerH[idx] -= share
+                            remainingShrink -= share
+                        }
+                    }
+                }
+
+                // Step 2: Stretch best visual row(s) in the shorter column so both bottom lines align pixel-perfectly
+                diff = columnTotal(tallerH) - columnTotal(shorterH)
+                val maxStretchPx = 220.dp.roundToPx()
+                if (diff in 1..maxStretchPx) {
+                    var bestIdx = shorterRows.lastIndex
+                    var bestScore = -1
+                    shorterRows.forEachIndexed { idx, row ->
+                        val score = row.stretchPriority()
+                        if (score >= bestScore) {
+                            bestScore = score
+                            bestIdx = idx
+                        }
+                    }
+                    if (bestScore >= 3 || diff <= 110.dp.roundToPx()) {
+                        shorterH[bestIdx] += diff
+                    } else {
+                        val perRow = diff / shorterH.size
+                        val rem = diff - perRow * shorterH.size
+                        for (i in shorterH.indices) {
+                            shorterH[i] += perRow + if (i == shorterH.lastIndex) rem else 0
+                        }
+                    }
+                }
+            }
+
+            if (columnTotal(leftHeights) >= columnTotal(rightHeights)) {
+                balanceTallerIntoShorter(leftRows, leftHeights, rightRows, rightHeights)
+            } else {
+                balanceTallerIntoShorter(rightRows, rightHeights, leftRows, leftHeights)
+            }
+        }
+
+        val leftPlaceables = leftMeasurables.mapIndexed { i, m ->
+            m.measure(Constraints.fixed(colWidth, leftHeights[i]))
+        }
+        val rightPlaceables = rightMeasurables.mapIndexed { i, m ->
+            m.measure(Constraints.fixed(colWidth, rightHeights[i]))
+        }
+
+        val totalHeight = maxOf(columnTotal(leftHeights), columnTotal(rightHeights), 1)
+        layout(totalWidth, totalHeight) {
+            var yL = 0
+            leftPlaceables.forEach { p ->
+                p.placeRelative(0, yL)
+                yL += p.height + vGapPx
+            }
+            var yR = 0
+            rightPlaceables.forEach { p ->
+                p.placeRelative(colWidth + hGapPx, yR)
+                yR += p.height + vGapPx
+            }
+        }
+    }
+}
+
+@Suppress("WrongConstant", "PrivateApi")
+private fun expandNotificationShade(context: Context) {
+    runCatching {
+        val sbService = context.getSystemService("statusbar") ?: return
+        val clazz = Class.forName("android.app.StatusBarManager")
+        val method = clazz.getMethod("expandNotificationsPanel")
+        method.invoke(sbService)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LauncherRootScreen(
+    viewModel: LauncherViewModel,
+    foldMode: FoldMode,
+    state: com.personal.foldbento.model.LauncherState,
+    installedApps: List<com.personal.foldbento.model.InstalledApp>,
+    activeTabId: String,
+    editMode: Boolean,
+    canUndo: Boolean,
+    selectedDate: java.time.LocalDate,
+    calendarEvents: List<com.personal.foldbento.model.CalendarEventItem>,
+    upcomingCalendarEvents: Map<java.time.LocalDate, List<com.personal.foldbento.model.CalendarEventItem>>,
+    hasCalendarPermission: Boolean,
+    hasMediaPermission: Boolean,
+    hasLocationPermission: Boolean,
+    hasMicPermission: Boolean,
+    voiceUi: com.personal.foldbento.voice.VoiceUiSnapshot,
+    voiceProviderStatuses: Map<com.personal.foldbento.voice.VoiceProvider, com.personal.foldbento.voice.VoiceConnectionStatus>,
+    visibleCalendars: List<com.personal.foldbento.voice.DeviceCalendarInfo>,
+    voiceVerifyFeedback: String?,
+    voiceKeyVersion: Int,
+    deviceRandomPhotos: Map<String, android.net.Uri?>,
+    pickedPhotoIndices: Map<String, Int>,
+    weatherMap: Map<String, WeatherSnapshot>,
+    onRequestCalendarPermission: () -> Unit,
+    onRequestMediaPermission: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestMicPermission: () -> Unit,
+    onPickPhotosForBlock: (String) -> Unit,
+    onPickWallpaper: () -> Unit,
+    onStartWidgetPick: (AppWidgetProviderInfo, FoldMode, String) -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onOpenHomeSettings: () -> Unit
+) {
+    val colors = LocalBentoColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    val appsByPackage = remember(installedApps) { installedApps.associateBy { it.packageName } }
+    val suggestedTodoApps = remember(installedApps) { viewModel.appsRepo.detectSuggestedTodoApps(installedApps) }
+    val updateUi by viewModel.updateUiState.collectAsState()
+    val cardGap = state.cardSpacingMode.gapDp.dp
+
+    var showAddSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showVoiceSettingsSheet by remember { mutableStateOf(false) }
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var openedFolderId by remember { mutableStateOf<String?>(null) }
+    var editingBlockId by remember { mutableStateOf<String?>(null) }
+    var demoTriggerTick by remember { mutableStateOf(0) }
+    var passivePointerEvent by remember { mutableStateOf<Pair<Offset, Boolean>?>(null) }
+    val widgetBoundsByTab = remember { HashMap<String, HashMap<String, Rect>>() }
+    var measuredDockTopYPx by remember { mutableStateOf<Float?>(null) }
+    val voiceMemoryCount by viewModel.voiceMemoryCount.collectAsState()
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+
+    val tabs = state.tabs
+    val initialIdx = remember(tabs, activeTabId) {
+        tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(initialPage = initialIdx, pageCount = { tabs.size })
+
+    LaunchedEffect(pagerState.currentPage, tabs) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        val currentTab = tabs.getOrNull(pagerState.currentPage)
+        if (currentTab != null && currentTab.id != activeTabId) {
+            viewModel.selectTab(currentTab.id)
+        }
+    }
+
+    LaunchedEffect(activeTabId, tabs.size) {
+        val targetIdx = tabs.indexOfFirst { it.id == activeTabId }
+        if (targetIdx in tabs.indices && targetIdx != pagerState.currentPage) {
+            pagerState.animateScrollToPage(targetIdx)
+        }
+    }
+
+    val activeTab = tabs.getOrNull(pagerState.currentPage) ?: tabs.first()
+    val appsDrawerIdx = remember(tabs) { tabs.indexOfFirst { it.isAppsDrawer } }
+
+    LaunchedEffect(activeTab.isAppsDrawer) {
+        if (activeTab.isAppsDrawer) {
+            viewModel.stopVoiceConversation("apps_drawer")
+        }
+    }
+
+    BackHandler(enabled = editMode || pagerState.currentPage != 0) {
+        if (editMode) {
+            viewModel.toggleEditMode(false)
+        } else {
+            scope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
+
+    val wallpaperFile = remember(state.wallpaperPath) {
+        state.wallpaperPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
+
+    val passiveGazeModifier = if (state.companionEnabled && !editMode) {
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val first = event.changes.firstOrNull()
+                    if (first != null) {
+                        val isDown = first.pressed && !first.previousPressed
+                        passivePointerEvent = first.position to isDown
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
+        Box(modifier = Modifier.fillMaxSize().then(passiveGazeModifier)) {
+            if (wallpaperFile != null) {
+                AsyncImage(
+                    model = wallpaperFile,
+                    contentDescription = "배경화면",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (state.wallpaperBlurDp > 0) Modifier.blur(state.wallpaperBlurDp.dp) else Modifier)
+                )
+                if (state.wallpaperDimAlpha > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = state.wallpaperDimAlpha))
+                    )
+                }
+            } else {
+                MatrixBackgroundOverlay()
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (editMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = if (foldMode == FoldMode.MAIN) 80.dp else 16.dp,
+                                    top = 6.dp,
+                                    bottom = 6.dp
+                                )
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.darkCard)
+                                .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${if (foldMode == FoldMode.MAIN) "펼침" else "닫힘"} · ${activeTab.title}",
+                                color = colors.darkCardFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (canUndo) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(colors.darkCardFg.copy(alpha = 0.16f))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.undoLayoutChange()
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.Undo, "되돌리기", tint = colors.darkCardFg, modifier = Modifier.size(14.dp))
+                                        Text("되돌리기", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(colors.darkCardFg.copy(alpha = 0.14f))
+                                        .clickable { showSettingsSheet = true }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Palette, null, tint = colors.darkCardFg, modifier = Modifier.size(13.dp))
+                                    Text("테마", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(colors.accent)
+                                        .clickable { showAddSheet = true }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) { Text("+ 추가", color = colors.accentFg, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(colors.darkCardFg.copy(alpha = 0.16f))
+                                        .clickable { viewModel.toggleEditMode(false) }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) { Text("완료", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+                    }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        modifier = Modifier.weight(1f)
+                    ) { pageIndex ->
+                        val tab = tabs.getOrNull(pageIndex) ?: return@HorizontalPager
+                        if (tab.isAppsDrawer) {
+                            AppsDrawerScreen(
+                                apps = installedApps,
+                                foldMode = foldMode,
+                                recentPackages = state.recentPackages,
+                                hiddenPackages = state.hiddenPackages,
+                                onLaunchApp = { app ->
+                                    viewModel.recordRecentApp(app.packageName)
+                                    viewModel.appsRepo.launchApp(app.packageName, app.activityName)
+                                },
+                                onPinToHome = { app -> viewModel.pinAppToTab(app.packageName, foldMode) },
+                                onOpenAppInfo = { app -> viewModel.appsRepo.openAppInfo(app.packageName) },
+                                onUninstallApp = { app -> viewModel.appsRepo.uninstallApp(app.packageName) },
+                                onToggleHideApp = { app -> viewModel.toggleHideApp(app.packageName) },
+                                onUnhideAllApps = { viewModel.unhideAllApps() }
+                            )
+                        } else {
+                            val tabBlocks = state.blocks
+                                .filter { it.foldMode == foldMode && it.tabId == tab.id }
+                                .sortedBy { it.order }
+
+                            // Home Screen Swipe Gestures: Pull down at top -> Notification Shade, Pull up at bottom -> Apps Drawer
+                            val gestureConnection = remember(tab.id, editMode, appsDrawerIdx) {
+                                object : NestedScrollConnection {
+                                    private var overscrollDown = 0f
+                                    private var overscrollUp = 0f
+                                    private var fired = false
+
+                                    override fun onPostScroll(
+                                        consumed: Offset,
+                                        available: Offset,
+                                        source: NestedScrollSource
+                                    ): Offset {
+                                        if (editMode || source != NestedScrollSource.UserInput || fired) {
+                                            return Offset.Zero
+                                        }
+                                        if (consumed.y == 0f && available.y > 0f) {
+                                            overscrollDown += available.y
+                                            overscrollUp = 0f
+                                            if (overscrollDown > 150f) {
+                                                fired = true
+                                                overscrollDown = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                expandNotificationShade(context)
+                                            }
+                                        } else if (consumed.y == 0f && available.y < 0f && appsDrawerIdx >= 0) {
+                                            overscrollUp += -available.y
+                                            overscrollDown = 0f
+                                            if (overscrollUp > 180f) {
+                                                fired = true
+                                                overscrollUp = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                scope.launch { pagerState.animateScrollToPage(appsDrawerIdx) }
+                                            }
+                                        } else if (consumed.y != 0f) {
+                                            overscrollDown = 0f
+                                            overscrollUp = 0f
+                                        }
+                                        return Offset.Zero
+                                    }
+
+                                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                                        overscrollDown = 0f
+                                        overscrollUp = 0f
+                                        fired = false
+                                        return Velocity.Zero
+                                    }
+                                }
+                            }
+
+                            val renderBlock: @Composable (DashboardBlock, Boolean, Boolean, Int) -> Unit = { blk, isHalf, matchHeight, modIdx ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(if (matchHeight) Modifier.fillMaxHeight() else Modifier)
+                                        .onGloballyPositioned { coords ->
+                                            if (coords.isAttached) {
+                                                val tabMap = widgetBoundsByTab.getOrPut(tab.id) { HashMap() }
+                                                tabMap[blk.id] = coords.boundsInRoot()
+                                            }
+                                        }
+                                ) {
+                                    BentoBlockContainer(
+                                        block = blk,
+                                        foldMode = foldMode,
+                                        editMode = editMode,
+                                        darkModeOption = state.darkMode,
+                                        styleMode = state.styleMode,
+                                        appsByPackage = appsByPackage,
+                                        allInstalledApps = installedApps,
+                                        selectedDate = selectedDate,
+                                        calendarEvents = calendarEvents,
+                                        upcomingCalendarEvents = upcomingCalendarEvents,
+                                        hasCalendarPermission = hasCalendarPermission,
+                                        hasMediaPermission = hasMediaPermission,
+                                        hasLocationPermission = hasLocationPermission,
+                                        todos = state.todos,
+                                        weatherSnapshot = if (blk.weatherUseCurrentLocation) {
+                                            weatherMap[com.personal.foldbento.data.WeatherRepository.CURRENT_LOCATION_KEY]
+                                        } else {
+                                            weatherMap[blk.weatherCity.ifBlank { "서울" }]
+                                        },
+                                        randomPhotoUri = deviceRandomPhotos[blk.id],
+                                        pickedPhotoIndex = pickedPhotoIndices[blk.id] ?: 0,
+                                        widgetHostManager = viewModel.widgetHostManager,
+                                        mediaControlHelper = viewModel.mediaControlHelper,
+                                        isHalfWidth = isHalf,
+                                        matchRowHeight = matchHeight,
+                                        moduleIndex = modIdx,
+                                        onJumpToDiary = {
+                                            val diaryIdx = tabs.indexOfFirst { it.id == "diary" }
+                                            if (diaryIdx >= 0) scope.launch { pagerState.animateScrollToPage(diaryIdx) }
+                                        },
+                                        onLongPressEnterEdit = { viewModel.toggleEditMode(true) },
+                                        onSelectDarkMode = { viewModel.setDarkMode(it) },
+                                        onToggleStyleMode = {
+                                            val next = if (state.styleMode == StyleMode.MATRIX) StyleMode.COLOR else StyleMode.MATRIX
+                                            viewModel.setStyleMode(next)
+                                        },
+                                        onToggleWidthSpan = { viewModel.toggleBlockWidthSpan(blk.id) },
+                                        onMoveUp = { viewModel.moveBlock(blk.id, -1) },
+                                        onMoveDown = { viewModel.moveBlock(blk.id, 1) },
+                                        onSwapColumn = { viewModel.swapBlockColumn(blk.id) },
+                                        onResizeHeight = { delta -> viewModel.adjustBlockHeight(blk.id, delta) },
+                                        onSetHeightDp = { newH -> viewModel.setBlockHeightDp(blk.id, newH) },
+                                        onEditBlock = { editingBlockId = blk.id },
+                                        onDeleteBlock = { viewModel.deleteBlock(blk.id) },
+                                        onLaunchPackage = { pkg ->
+                                            viewModel.recordRecentApp(pkg)
+                                            viewModel.appsRepo.launchApp(pkg)
+                                        },
+                                        onOpenFolder = { folder -> openedFolderId = folder.id },
+                                        onSelectDate = { d -> viewModel.selectDate(d) },
+                                        onRequestCalendarPermission = onRequestCalendarPermission,
+                                        onOpenCalendarApp = { src, customPkg -> viewModel.appsRepo.openCalendarApp(src, customPkg) },
+                                        onInsertCalendarEvent = { d, src, customPkg -> viewModel.appsRepo.openInsertCalendarEvent(d, src, customPkg) },
+                                        onAddSystemWidgetQuick = { showWidgetPicker = true },
+                                        onAddTodo = { t, listId -> viewModel.addTodo(t, listId = listId) },
+                                        onToggleTodo = { id -> viewModel.toggleTodo(id) },
+                                        onUpdateTodo = { id, title -> viewModel.updateTodo(id, title) },
+                                        onDeleteTodo = { id -> viewModel.deleteTodo(id) },
+                                        onToggleHabitDate = { id, dateIso -> viewModel.toggleHabitDate(id, dateIso) },
+                                        onCompleteNextProjectStep = { id -> viewModel.toggleNextProjectStep(id) },
+                                        onAdjustMetricValue = { id, delta -> viewModel.adjustMetricValue(id, delta) },
+                                        onRequestMediaPermission = onRequestMediaPermission,
+                                        onRequestLocationPermission = onRequestLocationPermission,
+                                        onPickPhotos = onPickPhotosForBlock,
+                                        onShufflePhoto = { id -> viewModel.shuffleGalleryBlock(id) },
+                                        onRefreshWeather = { city -> viewModel.refreshWeatherForCity(city) }
+                                    )
+                                }
+                            }
+
+                            @Composable
+                            fun RenderPackedRow(row: PackedRow, baseIdx: Int, fillAssignedHeight: Boolean = false) {
+                                when (row) {
+                                    is PackedRow.Full -> renderBlock(row.block, false, fillAssignedHeight, baseIdx)
+                                    is PackedRow.HalfPair -> {
+                                        val paired = row.right != null
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .then(
+                                                    when {
+                                                        fillAssignedHeight -> Modifier.fillMaxHeight()
+                                                        paired -> Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                                                        else -> Modifier
+                                                    }
+                                                ),
+                                            horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .then(if (paired || fillAssignedHeight) Modifier.fillMaxHeight() else Modifier)
+                                            ) { renderBlock(row.left, true, paired || fillAssignedHeight, baseIdx) }
+                                            if (row.right != null) {
+                                                Box(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight()
+                                                ) { renderBlock(row.right, true, true, baseIdx + 1) }
+                                            } else {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(gestureConnection)
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onDoubleClick = {
+                                            if (!editMode && appsDrawerIdx >= 0) {
+                                                scope.launch { pagerState.animateScrollToPage(appsDrawerIdx) }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.toggleEditMode(true)
+                                        }
+                                    )
+                            ) {
+                                if (tabBlocks.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(
+                                                start = 24.dp,
+                                                end = if (foldMode == FoldMode.MAIN) 88.dp else 24.dp,
+                                                top = 24.dp,
+                                                bottom = 24.dp
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("비어 있는 대시보드입니다", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("화면을 길게 누르거나 + 버튼을 눌러 위젯을 배치해 보세요", color = colors.muted, fontSize = 13.sp)
+                                        }
+                                    }
+                                } else if (foldMode == FoldMode.MAIN) {
+                                    val leftRows = packBlocksIntoRows(tabBlocks.filter { it.column == 0 })
+                                    val rightRows = packBlocksIntoRows(tabBlocks.filter { it.column == 1 })
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(start = 18.dp, end = 80.dp, top = 10.dp, bottom = 28.dp),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        item {
+                                            BalancedBentoTwoColumnLayout(
+                                                leftRows = leftRows,
+                                                rightRows = rightRows,
+                                                horizontalGap = cardGap + 2.dp,
+                                                verticalGap = cardGap,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .animateContentSize(
+                                                        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                                    )
+                                            ) { row, baseIdx, fillH ->
+                                                RenderPackedRow(row, baseIdx, fillAssignedHeight = fillH)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val coverRows = packBlocksIntoRows(tabBlocks)
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
+                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        items(coverRows, key = { it.key() }) { row ->
+                                            Box(
+                                                modifier = Modifier.animateItem(
+                                                    placementSpec = spring(
+                                                        dampingRatio = 0.78f,
+                                                        stiffness = Spring.StiffnessMediumLow
+                                                    )
+                                                )
+                                            ) {
+                                                RenderPackedRow(row, 2)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (foldMode == FoldMode.MAIN) {
+                    // iPhone Duo Style Trailing Right-Side Liquid Glass Vertical Rail (Unfolded Main Screen)
+                    val glassFill = if (colors.isDark) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF3E424C).copy(alpha = 0.74f),
+                                Color(0xFF1E2128).copy(alpha = 0.82f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.86f),
+                                Color(0xFFEEF1F7).copy(alpha = 0.72f)
+                            )
+                        )
+                    }
+                    val glassRim = if (colors.isDark) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.34f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.98f),
+                                Color.Black.copy(alpha = 0.11f)
+                            )
+                        )
+                    }
+                    val activeGlassFill = if (colors.isDark) {
+                        Color.White.copy(alpha = 0.22f)
+                    } else {
+                        Color.White.copy(alpha = 0.96f)
+                    }
+                    val activeGlassRim = if (colors.isDark) {
+                        Color.White.copy(alpha = 0.36f)
+                    } else {
+                        Color.Black.copy(alpha = 0.08f)
+                    }
+                    val activeIconTint = if (colors.isDark) Color.White else colors.ink
+                    val inactiveIconTint = if (colors.isDark) Color.White.copy(alpha = 0.62f) else colors.ink.copy(alpha = 0.56f)
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(end = 12.dp, top = 12.dp, bottom = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Top Grouped Liquid Glass Toolbar Capsule (Theme/Settings + Edit Mode)
+                        Column(
+                            modifier = Modifier
+                                .width(54.dp)
+                                .shadow(14.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(1.dp, glassRim, CircleShape)
+                                .padding(vertical = 6.dp, horizontal = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showSettingsSheet = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "테마 · 설정",
+                                    tint = inactiveIconTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(20.dp)
+                                    .height(1.dp)
+                                    .background(if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f))
+                            )
+                            val editBg by animateColorAsState(
+                                targetValue = if (editMode) (if (colors.isMatrix) colors.signalRed else colors.accent) else Color.Transparent,
+                                label = "duo-edit-bg"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(editBg)
+                                    .clickable { viewModel.toggleEditMode() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                    contentDescription = "배치 편집",
+                                    tint = if (editMode) Color.White else inactiveIconTint,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+
+                        // Open space between top toolbar group and bottom tab bar group (iPhone Duo HIG)
+                        Spacer(Modifier.weight(1f))
+
+                        // Bottom Vertical Tab Bar Liquid Glass Capsule
+                        Column(
+                            modifier = Modifier
+                                .width(54.dp)
+                                .shadow(16.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(glassFill)
+                                .border(1.dp, glassRim, CircleShape)
+                                .padding(vertical = 6.dp, horizontal = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            tabs.forEachIndexed { idx, tab ->
+                                val active = idx == pagerState.currentPage
+                                val pillSize by animateDpAsState(
+                                    targetValue = if (active) 44.dp else 42.dp,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                                    label = "duo-tab-size"
+                                )
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (active) activeGlassFill else Color.Transparent,
+                                    label = "duo-tab-bg"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(pillSize)
+                                        .then(if (active && !colors.isDark) Modifier.shadow(4.dp, CircleShape, clip = false) else Modifier)
+                                        .clip(CircleShape)
+                                        .background(pillBg)
+                                        .border(
+                                            width = if (active) 0.8.dp else 0.dp,
+                                            color = if (active) activeGlassRim else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tabIconVector(tab.iconKey),
+                                        contentDescription = tab.title,
+                                        tint = if (active) activeIconTint else inactiveIconTint,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    if (active && colors.isMatrix) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.signalRed)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // Detached Circular Action Button below Tab Capsule (iPhone Duo style)
+                        val actionTint = if (colors.isMatrix) colors.signalRed else colors.darkCard
+                        val actionFg = if (colors.isMatrix) Color.White else colors.darkCardFg
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .shadow(14.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            actionTint.copy(alpha = 0.96f),
+                                            actionTint
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    brush = Brush.verticalGradient(
+                                        listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
+                                    ),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                    else if (editMode) viewModel.toggleEditMode(false)
+                                    else showAddSheet = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    activeTab.isAppsDrawer -> Icons.Rounded.Tune
+                                    editMode -> Icons.Rounded.Check
+                                    else -> Icons.Rounded.Add
+                                },
+                                contentDescription = "추가 및 편집",
+                                tint = actionFg,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    }
+                } else {
+                    // Cover Screen: Classic Floating Icon-Only Bottom Dock + Action FAB
+                    val dockShape = if (colors.isMatrix) RoundedCornerShape(18.dp) else CircleShape
+                    val itemShape = if (colors.isMatrix) RoundedCornerShape(13.dp) else CircleShape
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    measuredDockTopYPx = coords.boundsInRoot().top
+                                }
+                                .shadow(12.dp, dockShape, clip = false)
+                                .clip(dockShape)
+                                .background(colors.dockBg)
+                                .border(1.dp, colors.border, dockShape)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            tabs.forEachIndexed { idx, tab ->
+                                val active = idx == pagerState.currentPage
+                                val pillSize by animateDpAsState(
+                                    targetValue = if (active) 46.dp else 44.dp,
+                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                    label = "tab-pill-size"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(pillSize)
+                                        .clip(itemShape)
+                                        .background(if (active) colors.pill else Color.Transparent)
+                                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tabIconVector(tab.iconKey),
+                                        contentDescription = tab.title,
+                                        tint = if (active) colors.pillFg else colors.muted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (active && colors.isMatrix) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(5.dp)
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.signalRed)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val fabBg = if (colors.isMatrix) colors.signalRed else colors.darkCard
+                        val fabFg = if (colors.isMatrix) Color.White else colors.darkCardFg
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .shadow(12.dp, dockShape, clip = false)
+                                .clip(dockShape)
+                                .background(fabBg)
+                                .clickable {
+                                    if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                    else if (editMode) viewModel.toggleEditMode(false)
+                                    else showAddSheet = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    activeTab.isAppsDrawer -> Icons.Rounded.Tune
+                                    editMode -> Icons.Rounded.Check
+                                    else -> Icons.Rounded.Add
+                                },
+                                contentDescription = "추가 및 편집",
+                                tint = fabFg,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.companionEnabled && !activeTab.isAppsDrawer) {
+                val voiceReady = remember(state.voiceSettings, voiceKeyVersion, voiceProviderStatuses) {
+                    viewModel.isVoiceDoubleTapReady()
+                }
+                val occludableIds = remember(state.blocks) {
+                    state.blocks
+                        .filter { it.type == BlockType.PINNED_APPS || it.type == BlockType.APP_FOLDER }
+                        .map { it.id }
+                        .toSet()
+                }
+                LauncherCompanionLayer(
+                    enabled = state.companionEnabled,
+                    interactive = state.companionInteractive,
+                    character = state.companionCharacter,
+                    activeCharacters = state.activeCompanionCharacters(),
+                    outfit = state.companionOutfit,
+                    heightDp = state.companionHeightDp,
+                    catHeightDp = state.companionCatHeightDp,
+                    customName = state.companionCustomName,
+                    activityLevel = state.companionActivityLevel,
+                    reducedMotion = state.companionReducedMotion,
+                    debugOverlay = state.companionDebugOverlay,
+                    excludedBlockIds = state.companionExcludedBlockIds.toSet(),
+                    occludableBlockIds = occludableIds,
+                    foldMode = foldMode,
+                    activeTabId = activeTab.id,
+                    isEditing = editMode,
+                    isPageScrolling = pagerState.isScrollInProgress,
+                    cardCornerRadiusDp = colors.cardRadius.value,
+                    statusBarTopPx = statusBarTopPx,
+                    dockTopOffsetDp = if (foldMode == FoldMode.MAIN) 22f else 84f,
+                    measuredDockTopYPx = if (foldMode == FoldMode.MAIN) null else measuredDockTopYPx,
+                    widgetBoundsByTab = widgetBoundsByTab,
+                    passivePointerEvent = passivePointerEvent,
+                    demoTriggerNonce = demoTriggerTick,
+                    voiceUi = voiceUi,
+                    voiceDoubleTapEnabled = voiceReady,
+                    onVoiceDoubleTap = { viewModel.toggleVoiceConversation() },
+                    onVoiceDoubleTapFor = { ch -> viewModel.toggleVoiceConversation(ch) },
+                    onVoiceToggleMute = { viewModel.toggleVoiceMute() },
+                    onVoiceStop = { viewModel.stopVoiceConversation("manual_stop") }
+                )
+            }
+
+            if (updateUi.latestRelease != null &&
+                !updateUi.bannerDismissed &&
+                !editMode &&
+                (updateUi.phase == com.personal.foldbento.data.AppUpdatePhase.AVAILABLE ||
+                    updateUi.phase == com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING ||
+                    updateUi.phase == com.personal.foldbento.data.AppUpdatePhase.READY_TO_INSTALL ||
+                    updateUi.phase == com.personal.foldbento.data.AppUpdatePhase.NEEDS_INSTALL_PERMISSION)
+            ) {
+                val rel = updateUi.latestRelease!!
+                val isDownloading = updateUi.phase == com.personal.foldbento.data.AppUpdatePhase.DOWNLOADING
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = with(LocalDensity.current) { statusBarTopPx.toDp() } + 8.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.darkCard)
+                        .border(1.2.dp, colors.accent, RoundedCornerShape(999.dp))
+                        .clickable(enabled = !isDownloading) { viewModel.downloadAndInstallAppUpdate() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isDownloading) {
+                            "${rel.tagName} 다운로드 ${(updateUi.downloadProgress * 100f).toInt()}%"
+                        } else {
+                            "새 버전 ${rel.tagName} 출시 · 탭하여 업데이트"
+                        },
+                        color = colors.darkCardFg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!isDownloading) {
+                        Text(
+                            text = "✕",
+                            color = colors.darkCardFg.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { viewModel.dismissUpdateBanner() }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    openedFolderId?.let { folderId ->
+        val folder = state.blocks.firstOrNull { it.id == folderId }
+        if (folder != null) {
+            FolderPopupDialog(
+                folder = folder,
+                appsByPackage = appsByPackage,
+                onLaunchApp = { pkg ->
+                    viewModel.recordRecentApp(pkg)
+                    viewModel.appsRepo.launchApp(pkg)
+                },
+                onReorderApps = { reordered -> viewModel.updateBlock(folder.id) { it.copy(appPackages = reordered) } },
+                onEditFolder = { openedFolderId = null; editingBlockId = folder.id },
+                onDismiss = { openedFolderId = null }
+            )
+        } else openedFolderId = null
+    }
+
+    if (showAddSheet) {
+        AddBlockBottomSheet(
+            foldMode = foldMode,
+            tabTitle = activeTab.title,
+            editMode = editMode,
+            onToggleEditMode = { viewModel.toggleEditMode() },
+            onOpenSettings = { showSettingsSheet = true },
+            onAddMatrixMonthCalendar = { mirror ->
+                viewModel.addBlock(
+                    foldMode = foldMode,
+                    tabId = activeTab.id,
+                    type = BlockType.CALENDAR_CARD,
+                    calendarDisplayStyle = com.personal.foldbento.model.CalendarDisplayStyle.MONTH_GRID,
+                    mirrorToOtherFold = mirror
+                )
+            },
+            onAddLargeCalendar = { mirror ->
+                viewModel.addBlock(
+                    foldMode = foldMode,
+                    tabId = activeTab.id,
+                    type = BlockType.CALENDAR_CARD,
+                    calendarDisplayStyle = com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE,
+                    mirrorToOtherFold = mirror
+                )
+            },
+            onSelectBlockType = { type, mirror ->
+                if (type == BlockType.SYSTEM_WIDGET) {
+                    showWidgetPicker = true
+                } else {
+                    val created = viewModel.addBlock(
+                        foldMode = foldMode,
+                        tabId = activeTab.id,
+                        type = type,
+                        mirrorToOtherFold = mirror
+                    )
+                    if (type in listOf(
+                            BlockType.APP_FOLDER, BlockType.PINNED_APPS,
+                            BlockType.CUSTOM_TITLE, BlockType.WEATHER_CARD,
+                            BlockType.DDAY_CARD, BlockType.MEMO_CARD,
+                            BlockType.HABIT_TRACKER, BlockType.WEB_SHORTCUT,
+                            BlockType.PROJECT_TRACKER, BlockType.UP_NEXT_TIMELINE,
+                            BlockType.METRIC_COUNTER
+                        )
+                    ) {
+                        editingBlockId = created.id
+                    }
+                }
+            },
+            onDismiss = { showAddSheet = false }
+        )
+    }
+
+    if (showWidgetPicker) {
+        val widgets = remember { viewModel.widgetHostManager.getInstalledWidgets() }
+        WidgetPickerDialog(
+            widgets = widgets,
+            onPick = { info -> showWidgetPicker = false; onStartWidgetPick(info, foldMode, activeTab.id) },
+            onDismiss = { showWidgetPicker = false }
+        )
+    }
+
+    editingBlockId?.let { blkId ->
+        val block = state.blocks.firstOrNull { it.id == blkId }
+        if (block != null) {
+            BlockEditorBottomSheet(
+                block = block,
+                tabs = tabs,
+                installedApps = installedApps,
+                suggestedTodoApps = suggestedTodoApps,
+                hasLocationPermission = hasLocationPermission,
+                isCompanionExcluded = block.id in state.companionExcludedBlockIds,
+                onPickPhotos = onPickPhotosForBlock,
+                onRequestMediaPermission = onRequestMediaPermission,
+                onRequestLocationPermission = onRequestLocationPermission,
+                onRefreshWeather = { city -> viewModel.refreshWeatherForCity(city) },
+                onRefreshCurrentLocation = { viewModel.refreshCurrentLocationWeather(force = true) },
+                onUpdateBlock = { updated -> viewModel.updateBlock(updated.id) { updated } },
+                onToggleCompanionExcluded = { viewModel.toggleCompanionExcludedBlock(block.id) },
+                onDuplicateBlock = { viewModel.duplicateBlock(block.id) },
+                onMoveBlockToTab = { targetTabId -> viewModel.moveBlockToTab(block.id, targetTabId) },
+                onDismiss = { editingBlockId = null }
+            )
+        } else editingBlockId = null
+    }
+
+    if (showSettingsSheet) {
+        val voiceSummary = remember(state.voiceSettings, voiceProviderStatuses, voiceKeyVersion) {
+            if (!state.voiceSettings.enabled) {
+                "꺼짐 (기본값 · 선택 기능)"
+            } else {
+                val p = state.voiceSettings.provider
+                val st = voiceProviderStatuses[p] ?: com.personal.foldbento.voice.VoiceConnectionStatus.UNREGISTERED
+                val cal = if (state.voiceSettings.scheduleReadEnabled) " · 일정 읽기 ON" else ""
+                "${p.displayName} (${st.labelKr})$cal"
+            }
+        }
+        SettingsBottomSheet(
+            styleMode = state.styleMode,
+            matrixBackground = state.matrixBackground,
+            themePreset = state.themePreset,
+            darkModeOption = state.darkMode,
+            cardSurfaceStyle = state.cardSurfaceStyle,
+            cardSpacingMode = state.cardSpacingMode,
+            wallpaperPath = state.wallpaperPath,
+            wallpaperBlurDp = state.wallpaperBlurDp,
+            wallpaperDimAlpha = state.wallpaperDimAlpha,
+            companionEnabled = state.companionEnabled,
+            companionInteractive = state.companionInteractive,
+            companionCharacter = state.companionCharacter,
+            companionCharacters = state.activeCompanionCharacters(),
+            companionOutfit = state.companionOutfit,
+            companionHeightDp = state.companionHeightDp,
+            companionCatHeightDp = state.companionCatHeightDp,
+            companionCustomName = state.companionCustomName,
+            companionActivityLevel = state.companionActivityLevel,
+            companionReducedMotion = state.companionReducedMotion,
+            companionDebugOverlay = state.companionDebugOverlay,
+            hiddenAppCount = state.hiddenPackages.size,
+            globalAppBoxStyle = state.globalAppBoxStyle,
+            foldMode = foldMode,
+            activeTabId = activeTab.id,
+            tabs = tabs,
+            onSelectStyleMode = { viewModel.setStyleMode(it) },
+            onSelectMatrixBg = { viewModel.setMatrixBackground(it) },
+            onSelectTheme = { viewModel.setThemePreset(it) },
+            onSelectDarkMode = { viewModel.setDarkMode(it) },
+            onSelectCardSurfaceStyle = { viewModel.setCardSurfaceStyle(it) },
+            onSelectCardSpacingMode = { viewModel.setCardSpacingMode(it) },
+            onPickWallpaper = onPickWallpaper,
+            onClearWallpaper = { viewModel.clearWallpaper() },
+            onSelectWallpaperBlur = { viewModel.setWallpaperBlur(it) },
+            onSelectWallpaperDim = { viewModel.setWallpaperDim(it) },
+            onToggleCompanionEnabled = { viewModel.setCompanionEnabled(it) },
+            onToggleCompanionInteractive = { viewModel.setCompanionInteractive(it) },
+            onSelectCompanionCharacter = { viewModel.toggleCompanionCharacter(it) },
+            onToggleAllCompanionCharacters = { viewModel.toggleAllCompanionCharacters() },
+            onSelectCompanionOutfit = { viewModel.setCompanionOutfit(it) },
+            onSelectCompanionHeightDp = { viewModel.setCompanionHeightDp(it) },
+            onSelectCompanionCatHeightDp = { viewModel.setCompanionCatHeightDp(it) },
+            onUpdateCompanionCustomName = { viewModel.setCompanionCustomName(it) },
+            onSelectCompanionActivityLevel = { viewModel.setCompanionActivityLevel(it) },
+            onToggleCompanionReducedMotion = { viewModel.setCompanionReducedMotion(it) },
+            onToggleCompanionDebugOverlay = { viewModel.setCompanionDebugOverlay(it) },
+            onPlayCompanionDemo = { demoTriggerTick++ },
+            voiceAiEnabled = state.voiceSettings.enabled,
+            voiceAiStatusLabel = voiceSummary,
+            onOpenVoiceSettings = {
+                viewModel.clearVoiceVerifyFeedback()
+                showVoiceSettingsSheet = true
+            },
+            onUnhideAllApps = { viewModel.unhideAllApps() },
+            onSelectGlobalAppBoxStyle = { viewModel.setGlobalAppBoxStyle(it) },
+            onAddTab = { title, icon -> viewModel.addCustomTab(title, icon) },
+            onDeleteTab = { viewModel.deleteTab(it) },
+            onCopyLayoutToOtherFold = { viewModel.copyTabLayoutToOtherFold(foldMode, activeTab.id) },
+            onResetAulumuDefault = { viewModel.resetToAulumuDefault() },
+            onExportBackup = onExportBackup,
+            onImportBackup = onImportBackup,
+            onOpenHomeSettings = onOpenHomeSettings,
+            appUpdateUi = updateUi,
+            onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false) },
+            onDownloadInstallUpdate = { viewModel.downloadAndInstallAppUpdate() },
+            onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showVoiceSettingsSheet) {
+        com.personal.foldbento.voice.VoiceSettingsBottomSheet(
+            settings = state.voiceSettings,
+            companionEnabled = state.companionEnabled,
+            providerStatuses = voiceProviderStatuses,
+            hasKeyForProvider = { viewModel.hasVoiceKey(it) },
+            isKeyPersistedForProvider = { viewModel.isVoiceKeyPersisted(it) },
+            keyVersion = voiceKeyVersion,
+            hasMicPermission = hasMicPermission,
+            hasCalendarPermission = hasCalendarPermission,
+            visibleCalendars = visibleCalendars,
+            verifyFeedback = voiceVerifyFeedback,
+            memoryCount = voiceMemoryCount,
+            onUpdateSettings = { viewModel.updateVoiceSettings(it) },
+            onSaveApiKey = { provider, key -> viewModel.saveVoiceApiKey(provider, key) },
+            onDeleteApiKey = { provider -> viewModel.deleteVoiceApiKey(provider) },
+            onVerifyConnection = { provider, draft -> viewModel.verifyVoiceConnection(provider, draft) },
+            onRequestMicPermission = onRequestMicPermission,
+            onRequestCalendarPermission = onRequestCalendarPermission,
+            onRefreshCalendars = { viewModel.refreshVisibleDeviceCalendars() },
+            onClearConversationMemory = { viewModel.clearVoiceConversationMemory() },
+            onTestSpeaker = { viewModel.testVoiceSpeaker() },
+            onEnableCompanion = { viewModel.setCompanionEnabled(true) },
+            onDismiss = { showVoiceSettingsSheet = false }
+        )
+    }
+}

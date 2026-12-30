@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "breeds": {
+    "black": {
+      "sourceSheet": "Cat_Black.png",
+      "poses": {
+        "front_idle": {"assetPath":"cats/black/front_idle.png","gridRow":1,"gridCol":1,"srcX":61,"srcY":5,"srcW":179,"srcH":265,"width":185,"height":271,"centerAnchorX":0.566,"groundAnchorY":0.975},
+        "side_left_idle": {"assetPath":"cats/black/side_left_idle.png","gridRow":1,"gridCol":2,"srcX":371,"srcY":11,"srcW":305,"srcH":254,"width":311,"height":260,"centerAnchorX":0.491,"groundAnchorY":0.975},
+        "back_idle": {"assetPath":"cats/black/back_idle.png","gridRow":1,"gridCol":3,"srcX":807,"srcY":5,"srcW":165,"srcH":266,"width":171,"height":272,"centerAnchorX":0.387,"groundAnchorY":0.975},
+        "side_right_idle": {"assetPath":"cats/black/side_right_idle.png","gridRow":1,"gridCol":4,"srcX":1064,"srcY":11,"srcW":305,"srcH":254,"width":311,"height":260,"centerAnchorX":0.509,"groundAnchorY":0.975},
+        "walk_right": {"assetPath":"cats/black/walk_right.png","gridRow":2,"gridCol":1,"srcX":23,"srcY":291,"srcW":279,"srcH":233,"width":285,"height":239,"centerAnchorX":0.483,"groundAnchorY":0.975},
+        "run_right": {"assetPath":"cats/black/run_right.png","gridRow":2,"gridCol":2,"srcX":347,"srcY":320,"srcW":338,"srcH":184,"width":344,"height":190,"centerAnchorX":0.537,"groundAnchorY":0.975},
+        "crouch_right": {"assetPath":"cats/black/crouch_right.png","gridRow":2,"gridCol":3,"srcX":708,"srcY":335,"srcW":315,"srcH":179,"width":321,"height":185,"centerAnchorX":0.533,"groundAnchorY":0.975},
+        "jump_right": {"assetPath":"cats/black/jump_right.png","gridRow":2,"gridCol":4,"srcX":1077,"srcY":283,"srcW":302,"srcH":231,"width":308,"height":237,"centerAnchorX":0.519,"groundAnchorY":0.975},
+        "step_up_right": {"assetPath":"cats/black/step_up_right.png","gridRow":3,"gridCol":1,"srcX":31,"srcY":536,"srcW":223,"srcH":270,"width":229,"height":276,"centerAnchorX":0.499,"groundAnchorY":0.975},
+        "climb_up": {"assetPath":"cats/black/climb_up.png","gridRow":3,"gridCol":2,"srcX":383,"srcY":545,"srcW":231,"srcH":259,"width":237,"height":265,"centerAnchorX":0.536,"groundAnchorY":0.620},
+        "edge_dangle": {"assetPath":"cats/black/edge_dangle.png","gridRow":3,"gridCol":3,"srcX":759,"srcY":573,"srcW":272,"srcH":222,"width":278,"height":228,"centerAnchorX":0.518,"groundAnchorY":0.560},
+        "loaf_rest": {"assetPath":"cats/black/loaf_rest.png","gridRow":3,"gridCol":4,"srcX":1127,"srcY":558,"srcW":209,"srcH":144,"width":215,"height":150,"centerAnchorX":0.533,"groundAnchorY":0.965},
+        "curled_sleep": {"assetPath":"cats/black/curled_sleep.png","gridRow":4,"gridCol":1,"srcX":30,"srcY":895,"srcW":307,"srcH":192,"width":313,"height":198,"centerAnchorX":0.460,"groundAnchorY":0.965},
+        "outfit_suit": {"assetPath":"cats/black/outfit_suit.png","gridRow":4,"gridCol":2,"srcX":381,"srcY":812,"srcW":215,"srcH":296,"width":221,"height":302,"centerAnchorX":0.584,"groundAnchorY":0.975},
+        "outfit_hoodie": {"assetPath":"cats/black/outfit_hoodie.png","gridRow":4,"gridCol":3,"srcX":704,"srcY":811,"srcW":252,"srcH":298,"width":258,"height":304,"centerAnchorX":0.590,"groundAnchorY":0.975},
+        "outfit_outdoor": {"assetPath":"cats/black/outfit_outdoor.png","gridRow":4,"gridCol":4,"srcX":1067,"srcY":808,"srcW":281,"srcH":301,"width":287,"height":307,"centerAnchorX":0.534,"groundAnchorY":0.975}
+      }
+    },
+    "koshort": {
+      "sourceSheet": "Cat_Koshort.png",
+      "poses": {
+        "front_idle": {"assetPath":"cats/koshort/front_idle.png","gridRow":1,"gridCol":1,"srcX":60,"srcY":10,"srcW":173,"srcH":262,"width":179,"height":268,"centerAnchorX":0.611,"groundAnchorY":0.975},
+        "side_left_idle": {"assetPath":"cats/koshort/side_left_idle.png","gridRow":1,"gridCol":2,"srcX":368,"srcY":17,"srcW":324,"srcH":251,"width":330,"height":257,"centerAnchorX":0.457,"groundAnchorY":0.975},
+        "back_idle": {"assetPath":"cats/koshort/back_idle.png","gridRow":1,"gridCol":3,"srcX":813,"srcY":11,"srcW":167,"srcH":266,"width":173,"height":272,"centerAnchorX":0.384,"groundAnchorY":0.975},
+        "side_right_idle": {"assetPath":"cats/koshort/side_right_idle.png","gridRow":1,"gridCol":4,"srcX":1049,"srcY":15,"srcW":323,"srcH":253,"width":329,"height":259,"centerAnchorX":0.542,"groundAnchorY":0.975},
+        "walk_right": {"assetPath":"cats/koshort/walk_right.png","gridRow":2,"gridCol":1,"srcX":36,"srcY":300,"srcW":258,"srcH":230,"width":264,"height":236,"centerAnchorX":0.475,"groundAnchorY":0.975},
+        "run_right": {"assetPath":"cats/koshort/run_right.png","gridRow":2,"gridCol":2,"srcX":346,"srcY":327,"srcW":331,"srcH":180,"width":337,"height":186,"centerAnchorX":0.544,"groundAnchorY":0.975},
+        "crouch_right": {"assetPath":"cats/koshort/crouch_right.png","gridRow":2,"gridCol":3,"srcX":709,"srcY":364,"srcW":299,"srcH":167,"width":305,"height":173,"centerAnchorX":0.543,"groundAnchorY":0.975},
+        "jump_right": {"assetPath":"cats/koshort/jump_right.png","gridRow":2,"gridCol":4,"srcX":1073,"srcY":285,"srcW":296,"srcH":238,"width":302,"height":244,"centerAnchorX":0.506,"groundAnchorY":0.975},
+        "step_up_right": {"assetPath":"cats/koshort/step_up_right.png","gridRow":3,"gridCol":1,"srcX":25,"srcY":547,"srcW":229,"srcH":287,"width":235,"height":293,"centerAnchorX":0.487,"groundAnchorY":0.975},
+        "climb_up": {"assetPath":"cats/koshort/climb_up.png","gridRow":3,"gridCol":2,"srcX":379,"srcY":559,"srcW":216,"srcH":273,"width":222,"height":279,"centerAnchorX":0.512,"groundAnchorY":0.620},
+        "edge_dangle": {"assetPath":"cats/koshort/edge_dangle.png","gridRow":3,"gridCol":3,"srcX":747,"srcY":596,"srcW":256,"srcH":221,"width":262,"height":227,"centerAnchorX":0.463,"groundAnchorY":0.560},
+        "loaf_rest": {"assetPath":"cats/koshort/loaf_rest.png","gridRow":3,"gridCol":4,"srcX":1115,"srcY":592,"srcW":222,"srcH":161,"width":228,"height":167,"centerAnchorX":0.462,"groundAnchorY":0.965},
+        "curled_sleep": {"assetPath":"cats/koshort/curled_sleep.png","gridRow":4,"gridCol":1,"srcX":35,"srcY":924,"srcW":285,"srcH":180,"width":291,"height":186,"centerAnchorX":0.470,"groundAnchorY":0.965},
+        "outfit_suit": {"assetPath":"cats/koshort/outfit_suit.png","gridRow":4,"gridCol":2,"srcX":394,"srcY":842,"srcW":194,"srcH":274,"width":200,"height":280,"centerAnchorX":0.583,"groundAnchorY":0.975},
+        "outfit_hoodie": {"assetPath":"cats/koshort/outfit_hoodie.png","gridRow":4,"gridCol":3,"srcX":768,"srcY":839,"srcW":238,"srcH":276,"width":244,"height":282,"centerAnchorX":0.387,"groundAnchorY":0.975},
+        "outfit_outdoor": {"assetPath":"cats/koshort/outfit_outdoor.png","gridRow":4,"gridCol":4,"srcX":1071,"srcY":841,"srcW":273,"srcH":271,"width":279,"height":277,"centerAnchorX":0.540,"groundAnchorY":0.975}
+      }
+    },
+    "cheese": {
+      "sourceSheet": "Cat_CheeseWhite.png",
+      "poses": {
+        "front_idle": {"assetPath":"cats/cheese/front_idle.png","gridRow":1,"gridCol":1,"srcX":107,"srcY":11,"srcW":179,"srcH":255,"width":185,"height":261,"centerAnchorX":0.433,"groundAnchorY":0.975},
+        "side_left_idle": {"assetPath":"cats/cheese/side_left_idle.png","gridRow":1,"gridCol":2,"srcX":373,"srcY":13,"srcW":304,"srcH":254,"width":310,"height":260,"centerAnchorX":0.473,"groundAnchorY":0.975},
+        "back_idle": {"assetPath":"cats/cheese/back_idle.png","gridRow":1,"gridCol":3,"srcX":803,"srcY":10,"srcW":169,"srcH":263,"width":175,"height":269,"centerAnchorX":0.416,"groundAnchorY":0.975},
+        "side_right_idle": {"assetPath":"cats/cheese/side_right_idle.png","gridRow":1,"gridCol":4,"srcX":1067,"srcY":14,"srcW":298,"srcH":253,"width":304,"height":259,"centerAnchorX":0.524,"groundAnchorY":0.975},
+        "walk_right": {"assetPath":"cats/cheese/walk_right.png","gridRow":2,"gridCol":1,"srcX":25,"srcY":288,"srcW":271,"srcH":236,"width":277,"height":242,"centerAnchorX":0.469,"groundAnchorY":0.975},
+        "run_right": {"assetPath":"cats/cheese/run_right.png","gridRow":2,"gridCol":2,"srcX":355,"srcY":334,"srcW":309,"srcH":172,"width":315,"height":178,"centerAnchorX":0.544,"groundAnchorY":0.975},
+        "crouch_right": {"assetPath":"cats/cheese/crouch_right.png","gridRow":2,"gridCol":3,"srcX":717,"srcY":349,"srcW":278,"srcH":165,"width":284,"height":171,"centerAnchorX":0.545,"groundAnchorY":0.975},
+        "jump_right": {"assetPath":"cats/cheese/jump_right.png","gridRow":2,"gridCol":4,"srcX":1071,"srcY":288,"srcW":279,"srcH":220,"width":285,"height":226,"centerAnchorX":0.499,"groundAnchorY":0.975},
+        "step_up_right": {"assetPath":"cats/cheese/step_up_right.png","gridRow":3,"gridCol":1,"srcX":37,"srcY":537,"srcW":297,"srcH":271,"width":303,"height":277,"centerAnchorX":0.433,"groundAnchorY":0.975},
+        "climb_up": {"assetPath":"cats/cheese/climb_up.png","gridRow":3,"gridCol":2,"srcX":399,"srcY":541,"srcW":224,"srcH":269,"width":230,"height":275,"centerAnchorX":0.499,"groundAnchorY":0.620},
+        "edge_dangle": {"assetPath":"cats/cheese/edge_dangle.png","gridRow":3,"gridCol":3,"srcX":760,"srcY":576,"srcW":261,"srcH":193,"width":267,"height":199,"centerAnchorX":0.473,"groundAnchorY":0.560},
+        "loaf_rest": {"assetPath":"cats/cheese/loaf_rest.png","gridRow":3,"gridCol":4,"srcX":1136,"srcY":572,"srcW":204,"srcH":141,"width":210,"height":147,"centerAnchorX":0.463,"groundAnchorY":0.965},
+        "curled_sleep": {"assetPath":"cats/cheese/curled_sleep.png","gridRow":4,"gridCol":1,"srcX":38,"srcY":890,"srcW":288,"srcH":185,"width":294,"height":191,"centerAnchorX":0.462,"groundAnchorY":0.965},
+        "outfit_suit": {"assetPath":"cats/cheese/outfit_suit.png","gridRow":4,"gridCol":2,"srcX":434,"srcY":823,"srcW":205,"srcH":280,"width":211,"height":286,"centerAnchorX":0.437,"groundAnchorY":0.975},
+        "outfit_hoodie": {"assetPath":"cats/cheese/outfit_hoodie.png","gridRow":4,"gridCol":3,"srcX":725,"srcY":824,"srcW":233,"srcH":278,"width":239,"height":284,"centerAnchorX":0.593,"groundAnchorY":0.975},
+        "outfit_outdoor": {"assetPath":"cats/cheese/outfit_outdoor.png","gridRow":4,"gridCol":4,"srcX":1064,"srcY":819,"srcW":288,"srcH":283,"width":294,"height":289,"centerAnchorX":0.537,"groundAnchorY":0.975}
+      }
+    }
+  }
+}

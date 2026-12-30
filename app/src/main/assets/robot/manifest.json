@@ -1,0 +1,133 @@
+{
+  "source": "photo-20261229-104557-kg7km7.jpg",
+  "poses": [
+    {
+      "id": "front_idle",
+      "gridRow": 1,
+      "gridCol": 1,
+      "assetPath": "robot/front_idle.png",
+      "width": 143,
+      "height": 240
+    },
+    {
+      "id": "side_left_idle",
+      "gridRow": 1,
+      "gridCol": 2,
+      "assetPath": "robot/side_left_idle.png",
+      "width": 116,
+      "height": 240
+    },
+    {
+      "id": "back_idle",
+      "gridRow": 1,
+      "gridCol": 3,
+      "assetPath": "robot/back_idle.png",
+      "width": 140,
+      "height": 242
+    },
+    {
+      "id": "side_right_idle",
+      "gridRow": 1,
+      "gridCol": 4,
+      "assetPath": "robot/side_right_idle.png",
+      "width": 120,
+      "height": 235
+    },
+    {
+      "id": "walk_right",
+      "gridRow": 2,
+      "gridCol": 1,
+      "assetPath": "robot/walk_right.png",
+      "width": 152,
+      "height": 225
+    },
+    {
+      "id": "run_right",
+      "gridRow": 2,
+      "gridCol": 2,
+      "assetPath": "robot/run_right.png",
+      "width": 181,
+      "height": 219
+    },
+    {
+      "id": "crouch_right",
+      "gridRow": 2,
+      "gridCol": 3,
+      "assetPath": "robot/crouch_right.png",
+      "width": 183,
+      "height": 189
+    },
+    {
+      "id": "jump_right",
+      "gridRow": 2,
+      "gridCol": 4,
+      "assetPath": "robot/jump_right.png",
+      "width": 164,
+      "height": 227
+    },
+    {
+      "id": "climb_start",
+      "gridRow": 3,
+      "gridCol": 1,
+      "assetPath": "robot/climb_start.png",
+      "width": 177,
+      "height": 215
+    },
+    {
+      "id": "climb_up",
+      "gridRow": 3,
+      "gridCol": 2,
+      "assetPath": "robot/climb_up.png",
+      "width": 170,
+      "height": 219
+    },
+    {
+      "id": "mantle_top",
+      "gridRow": 3,
+      "gridCol": 3,
+      "assetPath": "robot/mantle_top.png",
+      "width": 173,
+      "height": 219
+    },
+    {
+      "id": "edge_sit",
+      "gridRow": 3,
+      "gridCol": 4,
+      "assetPath": "robot/edge_sit.png",
+      "width": 180,
+      "height": 206
+    },
+    {
+      "id": "outfit_hoodie",
+      "gridRow": 4,
+      "gridCol": 1,
+      "assetPath": "robot/outfit_hoodie.png",
+      "width": 138,
+      "height": 267
+    },
+    {
+      "id": "outfit_suit",
+      "gridRow": 4,
+      "gridCol": 2,
+      "assetPath": "robot/outfit_suit.png",
+      "width": 137,
+      "height": 268
+    },
+    {
+      "id": "outfit_outdoor",
+      "gridRow": 4,
+      "gridCol": 3,
+      "assetPath": "robot/outfit_outdoor.png",
+      "width": 158,
+      "height": 269
+    },
+    {
+      "id": "outfit_raincoat",
+      "gridRow": 4,
+      "gridCol": 4,
+      "assetPath": "robot/outfit_raincoat.png",
+      "width": 143,
+      "height": 268
+    }
+  ]
+}
