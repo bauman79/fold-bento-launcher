@@ -109,6 +109,25 @@ class VoiceSessionController(
         return cleared
     }
 
+    fun approvePendingCalendarMutation(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        val proposal = _uiState.value.pendingCalendarMutation ?: return
+        _uiState.value = _uiState.value.copy(pendingCalendarMutation = null)
+        scope.launch(ioDispatcher) {
+            val res = scheduleEngine.commitMutation(proposal)
+            val msg = res.getOrElse { it.message ?: "캘린더 변경에 실패했습니다." }
+            _uiState.value = _uiState.value.copy(subtitleText = msg)
+            onResult(res.isSuccess, msg)
+        }
+    }
+
+    fun rejectPendingCalendarMutation() {
+        val proposal = _uiState.value.pendingCalendarMutation ?: return
+        _uiState.value = _uiState.value.copy(
+            pendingCalendarMutation = null,
+            subtitleText = "${proposal.action.labelKr} 요청을 취소했습니다."
+        )
+    }
+
     fun isReadyForDoubleTap(settings: VoiceSettings): Boolean {
         if (!settings.enabled) return false
         if (!keyStore.hasKey(settings.provider)) return false
@@ -222,7 +241,8 @@ class VoiceSessionController(
             webSearchEnabled = settings.webSearchEnabled,
             defaultWeatherRegion = settings.defaultWeatherRegion,
             memoryEnabled = settings.conversationMemoryEnabled && memoryStore != null,
-            memorySummaryBlock = memorySummary
+            memorySummaryBlock = memorySummary,
+            scheduleWriteEnabled = settings.scheduleWriteEnabled
         )
         val config = VoiceSessionConfig(
             provider = provider,
@@ -230,6 +250,7 @@ class VoiceSessionController(
             voice = settings.activeVoice(),
             systemInstruction = sysPrompt,
             scheduleToolEnabled = settings.scheduleReadEnabled,
+            scheduleWriteToolEnabled = settings.scheduleWriteEnabled,
             weatherToolEnabled = weatherEngine != null,
             webSearchEnabled = settings.webSearchEnabled,
             memoryToolEnabled = settings.conversationMemoryEnabled && memoryStore != null
@@ -450,6 +471,21 @@ class VoiceSessionController(
 
         when (toolName) {
             ScheduleQueryEngine.TOOL_NAME -> handleScheduleTool(sessionId, callId, argumentsJson)
+
+            ScheduleQueryEngine.WRITE_TOOL_NAME -> {
+                val settingsSnapshot = activeSettings
+                scope.launch(ioDispatcher) {
+                    val (proposal, responseJson) = scheduleEngine.prepareMutationProposal(callId, argumentsJson, settingsSnapshot)
+                    if (sessionId != sessionSeq.get()) return@launch
+                    if (proposal != null) {
+                        _uiState.value = _uiState.value.copy(
+                            pendingCalendarMutation = proposal,
+                            subtitleText = "${proposal.action.labelKr} 승인 대기: ${proposal.summaryKr}"
+                        )
+                    }
+                    activeClient?.sendToolResult(callId, toolName, responseJson, true)
+                }
+            }
 
             WeatherQueryEngine.TOOL_NAME -> {
                 val engine = weatherEngine

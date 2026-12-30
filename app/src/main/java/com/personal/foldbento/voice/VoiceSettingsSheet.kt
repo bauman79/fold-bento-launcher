@@ -468,6 +468,27 @@ fun VoiceSettingsBottomSheet(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
+                                            Text("음성으로 일정 추가·수정·삭제", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = "항상 화면 승인 카드([허용]/[취소]) 확인 후 구글 캘린더에 반영",
+                                                color = colors.muted,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                        Switch(
+                                            checked = settings.scheduleWriteEnabled,
+                                            onCheckedChange = { v ->
+                                                onUpdateSettings { it.copy(scheduleWriteEnabled = v) }
+                                                if (v) onRequestCalendarPermission()
+                                            }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text("클라우드 AI 요약 전달", color = colors.ink, fontSize = 12.sp)
                                             Text(
                                                 text = if (settings.shareScheduleWithCloudAi) "켜짐 (비공개 일정 보호)" else "꺼짐 권장 · 기기 음성으로 직접 읽기",

@@ -3,6 +3,7 @@ package com.personal.foldbento.voice
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
@@ -17,29 +18,52 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Read-only calendar data source abstraction (allows JVM unit testing with fake calendars).
+ * Calendar data source abstraction (allows JVM unit testing with fake calendars).
  */
 interface ScheduleDataSource {
     fun hasCalendarPermission(): Boolean
+    fun hasWriteCalendarPermission(): Boolean = false
     fun isDeviceLocked(): Boolean
     fun listVisibleCalendars(): List<DeviceCalendarInfo>
     fun queryInstances(startMillis: Long, endMillis: Long, allowedCalendarIds: Set<Long>): Result<List<ScheduleInstanceRecord>>
+    fun insertEvent(
+        calendarId: Long,
+        title: String,
+        startMillis: Long,
+        endMillis: Long,
+        allDay: Boolean,
+        location: String
+    ): Result<Long> = Result.failure(UnsupportedOperationException("write not supported"))
+
+    fun updateEvent(
+        eventId: Long,
+        title: String?,
+        startMillis: Long?,
+        endMillis: Long?,
+        location: String?
+    ): Result<Boolean> = Result.failure(UnsupportedOperationException("write not supported"))
+
+    fun deleteEvent(eventId: Long): Result<Boolean> = Result.failure(UnsupportedOperationException("write not supported"))
 }
 
 /**
- * Android CalendarContract.Calendars & CalendarContract.Instances read-only reader (Spec Section 5).
- * Never requests WRITE_CALENDAR, never opens external calendar apps, and refuses queries when locked.
+ * Android CalendarContract.Calendars & CalendarContract.Instances reader/writer.
+ * Writes are ONLY executed after explicit user approval via PendingCalendarMutation.
  */
 class AndroidCalendarDataSource(private val context: Context) : ScheduleDataSource {
 
     override fun hasCalendarPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    override fun hasWriteCalendarPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     override fun isDeviceLocked(): Boolean {
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -170,11 +194,70 @@ class AndroidCalendarDataSource(private val context: Context) : ScheduleDataSour
             out
         }
     }
+
+    override fun insertEvent(
+        calendarId: Long,
+        title: String,
+        startMillis: Long,
+        endMillis: Long,
+        allDay: Boolean,
+        location: String
+    ): Result<Long> {
+        if (!hasWriteCalendarPermission()) return Result.failure(SecurityException("WRITE_CALENDAR missing"))
+        if (isDeviceLocked()) return Result.failure(IllegalStateException("Device is locked"))
+        return runCatching {
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.TITLE, title.trim().ifBlank { "새 일정" })
+                put(CalendarContract.Events.DTSTART, startMillis)
+                put(CalendarContract.Events.DTEND, max(startMillis + 15 * 60_000L, endMillis))
+                put(CalendarContract.Events.ALL_DAY, if (allDay) 1 else 0)
+                put(CalendarContract.Events.EVENT_TIMEZONE, if (allDay) "UTC" else ZoneId.systemDefault().id)
+                if (location.isNotBlank()) {
+                    put(CalendarContract.Events.EVENT_LOCATION, location.trim())
+                }
+            }
+            val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                ?: error("일정 등록에 실패했습니다")
+            ContentUris.parseId(uri)
+        }
+    }
+
+    override fun updateEvent(
+        eventId: Long,
+        title: String?,
+        startMillis: Long?,
+        endMillis: Long?,
+        location: String?
+    ): Result<Boolean> {
+        if (!hasWriteCalendarPermission()) return Result.failure(SecurityException("WRITE_CALENDAR missing"))
+        if (isDeviceLocked()) return Result.failure(IllegalStateException("Device is locked"))
+        return runCatching {
+            val values = ContentValues().apply {
+                if (!title.isNullOrBlank()) put(CalendarContract.Events.TITLE, title.trim())
+                if (startMillis != null) put(CalendarContract.Events.DTSTART, startMillis)
+                if (endMillis != null) put(CalendarContract.Events.DTEND, endMillis)
+                if (location != null) put(CalendarContract.Events.EVENT_LOCATION, location.trim())
+            }
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            val rows = context.contentResolver.update(uri, values, null, null)
+            rows > 0
+        }
+    }
+
+    override fun deleteEvent(eventId: Long): Result<Boolean> {
+        if (!hasWriteCalendarPermission()) return Result.failure(SecurityException("WRITE_CALENDAR missing"))
+        if (isDeviceLocked()) return Result.failure(IllegalStateException("Device is locked"))
+        return runCatching {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            val rows = context.contentResolver.delete(uri, null, null)
+            rows > 0
+        }
+    }
 }
 
 /**
- * Pure Kotlin read-only `get_schedule` tool processor with session memory, privacy enforcement,
- * all-day UTC handling, midnight spanning, conflict detection, free-slot calculation, and Korean TTS formatting.
+ * Pure Kotlin calendar tool processor for `get_schedule` and user-approved `manage_schedule`.
  */
 class ScheduleQueryEngine(
     private val dataSource: ScheduleDataSource,
@@ -183,6 +266,7 @@ class ScheduleQueryEngine(
 ) {
     companion object {
         const val TOOL_NAME = "get_schedule"
+        const val WRITE_TOOL_NAME = "manage_schedule"
         private const val MAX_RANGE_DAYS = 31L
         private const val MAX_LIMIT = 5
     }
@@ -639,5 +723,208 @@ class ScheduleQueryEngine(
         }
         return if (start == end) "${start.monthValue}월 ${start.dayOfMonth}일$periodKr"
         else "${start.monthValue}월 ${start.dayOfMonth}일부터 ${end.monthValue}월 ${end.dayOfMonth}일"
+    }
+
+    /**
+     * Prepares a [PendingCalendarMutation] proposal from `manage_schedule` tool arguments
+     * WITHOUT modifying the calendar yet. Returns Pair(proposalOrNull, responseJsonForModel).
+     */
+    fun prepareMutationProposal(
+        callId: String,
+        rawJson: String,
+        settings: VoiceSettings
+    ): Pair<PendingCalendarMutation?, String> {
+        if (!settings.scheduleWriteEnabled) {
+            return null to JSONObject()
+                .put("status", "write_disabled")
+                .put("message", "일정 수정 기능이 꺼져 있습니다. 음성 AI 설정에서 '캘린더 일정 추가·수정 허용'을 켜 주세요.")
+                .toString()
+        }
+        if (dataSource.isDeviceLocked()) {
+            return null to JSONObject()
+                .put("status", "device_locked")
+                .put("message", "화면이 잠겨 있어 일정을 수정할 수 없습니다.")
+                .toString()
+        }
+        if (!dataSource.hasCalendarPermission() || !dataSource.hasWriteCalendarPermission()) {
+            return null to JSONObject()
+                .put("status", "permission_denied")
+                .put("message", "캘린더 읽기·쓰기 권한이 필요합니다. 음성 AI 설정에서 권한을 허용해 주세요.")
+                .toString()
+        }
+
+        val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: JSONObject()
+        val actionStr = obj.optString("action", "add").trim().lowercase()
+        val action = when (actionStr) {
+            "update", "edit", "modify", "move" -> CalendarMutationAction.UPDATE
+            "delete", "remove", "cancel" -> CalendarMutationAction.DELETE
+            else -> CalendarMutationAction.ADD
+        }
+        val title = obj.optString("title", "").trim()
+        val newTitle = obj.optString("new_title", obj.optString("newTitle", "")).trim().takeIf { it.isNotEmpty() }
+        val dateStr = obj.optString("date", obj.optString("day", "today")).trim()
+        val startTimeStr = obj.optString("start_time", obj.optString("startTime", "")).trim()
+        val endTimeStr = obj.optString("end_time", obj.optString("endTime", "")).trim()
+        val allDay = obj.optBoolean("all_day", obj.optBoolean("allDay", false))
+        val location = obj.optString("location", "").trim()
+
+        if (title.isBlank()) {
+            return null to JSONObject()
+                .put("status", "missing_title")
+                .put("message", "일정 제목이 필요합니다.")
+                .toString()
+        }
+
+        val zone = zoneProvider()
+        val today = Instant.ofEpochMilli(nowMillisProvider()).atZone(zone).toLocalDate()
+        val targetDate = resolveDateRange(ScheduleQueryArgs(day = dateStr), today)?.first ?: today
+
+        val visibleCals = dataSource.listVisibleCalendars()
+        val preferredCal = visibleCals.firstOrNull { it.id in settings.selectedCalendarIds }
+            ?: visibleCals.firstOrNull { it.isPrimary && it.accountType.contains("google", ignoreCase = true) }
+            ?: visibleCals.firstOrNull { it.isPrimary }
+            ?: visibleCals.firstOrNull()
+            ?: return null to JSONObject()
+                .put("status", "no_calendar")
+                .put("message", "저장할 수 있는 기기 캘린더를 찾지 못했습니다.")
+                .toString()
+
+        val startTime = parseHmTime(startTimeStr) ?: LocalTime.of(9, 0)
+        val endTime = parseHmTime(endTimeStr) ?: startTime.plusHours(1)
+        val startMillis = if (allDay) {
+            targetDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        } else {
+            ZonedDateTime.of(targetDate, startTime, zone).toInstant().toEpochMilli()
+        }
+        val endMillis = if (allDay) {
+            targetDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        } else {
+            val rawEnd = ZonedDateTime.of(targetDate, endTime, zone).toInstant().toEpochMilli()
+            if (rawEnd > startMillis) rawEnd else startMillis + 60 * 60_000L
+        }
+
+        if (action == CalendarMutationAction.ADD) {
+            val timeDesc = if (allDay) "종일" else "${formatTimeKr(startMillis, zone)}~${formatTimeKr(endMillis, zone)}"
+            val summary = "${targetDate.monthValue}월 ${targetDate.dayOfMonth}일 $timeDesc · '$title' (${preferredCal.displayName})"
+            val proposal = PendingCalendarMutation(
+                proposalId = UUID.randomUUID().toString(),
+                callId = callId,
+                action = action,
+                title = title,
+                startMillis = startMillis,
+                endMillis = endMillis,
+                allDay = allDay,
+                location = location,
+                calendarId = preferredCal.id,
+                calendarName = preferredCal.displayName,
+                summaryKr = summary
+            )
+            return proposal to JSONObject()
+                .put("status", "awaiting_user_approval")
+                .put("action", "add")
+                .put("summary", summary)
+                .put("message", "사용자의 화면 승인 대기 중입니다. 일정 내용을 짧게 읽어주고 화면의 '허용' 버튼을 눌러 달라고 안내하세요.")
+                .toString()
+        }
+
+        // UPDATE or DELETE: find matching event on targetDate (or +-7 days window)
+        val searchStart = targetDate.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val searchEnd = targetDate.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        val allowedIds = settings.selectedCalendarIds.toSet()
+        val events = dataSource.queryInstances(searchStart, searchEnd, allowedIds).getOrDefault(emptyList())
+        val matched = events.firstOrNull { !it.isCanceled && it.title.equals(title, ignoreCase = true) }
+            ?: events.firstOrNull { !it.isCanceled && it.title.contains(title, ignoreCase = true) }
+            ?: return null to JSONObject()
+                .put("status", "event_not_found")
+                .put("message", "'$title' 일정을 찾지 못했습니다. 정확한 일정 이름과 날짜를 확인해 주세요.")
+                .toString()
+
+        val matchedCalName = visibleCals.firstOrNull { it.id == matched.calendarId }?.displayName ?: preferredCal.displayName
+        val finalStart = if (startTimeStr.isNotBlank() || dateStr.isNotBlank()) startMillis else matched.startMillis
+        val finalEnd = if (endTimeStr.isNotBlank()) {
+            endMillis
+        } else if (startTimeStr.isNotBlank() || dateStr.isNotBlank()) {
+            val origDur = (matched.endMillis - matched.startMillis).coerceAtLeast(30 * 60_000L)
+            finalStart + origDur
+        } else {
+            matched.endMillis
+        }
+
+        val summary = if (action == CalendarMutationAction.DELETE) {
+            val origDate = Instant.ofEpochMilli(matched.startMillis).atZone(zone).toLocalDate()
+            "${origDate.monthValue}월 ${origDate.dayOfMonth}일 '${matched.title}' 삭제 ($matchedCalName)"
+        } else {
+            val displayTitle = newTitle ?: matched.title
+            val newDate = Instant.ofEpochMilli(finalStart).atZone(zone).toLocalDate()
+            "${newDate.monthValue}월 ${newDate.dayOfMonth}일 ${formatTimeKr(finalStart, zone)} · '$displayTitle' 수정 ($matchedCalName)"
+        }
+
+        val proposal = PendingCalendarMutation(
+            proposalId = UUID.randomUUID().toString(),
+            callId = callId,
+            action = action,
+            title = matched.title,
+            newTitle = newTitle,
+            startMillis = finalStart,
+            endMillis = finalEnd,
+            allDay = allDay || matched.allDay,
+            location = location.ifBlank { matched.location },
+            calendarId = matched.calendarId,
+            calendarName = matchedCalName,
+            targetEventId = matched.eventId,
+            summaryKr = summary
+        )
+        return proposal to JSONObject()
+            .put("status", "awaiting_user_approval")
+            .put("action", action.name.lowercase())
+            .put("summary", summary)
+            .put("message", "사용자의 화면 승인 대기 중입니다. 변경 내용을 짧게 읽어주고 화면의 '허용' 버튼을 눌러 달라고 안내하세요.")
+            .toString()
+    }
+
+    /**
+     * Commits a previously user-approved [PendingCalendarMutation] to Android CalendarContract.
+     */
+    fun commitMutation(proposal: PendingCalendarMutation): Result<String> {
+        return when (proposal.action) {
+            CalendarMutationAction.ADD -> dataSource.insertEvent(
+                calendarId = proposal.calendarId,
+                title = proposal.title,
+                startMillis = proposal.startMillis,
+                endMillis = proposal.endMillis,
+                allDay = proposal.allDay,
+                location = proposal.location
+            ).map { "캘린더에 '${proposal.title}' 일정을 등록했습니다." }
+
+            CalendarMutationAction.UPDATE -> {
+                val id = proposal.targetEventId ?: return Result.failure(IllegalArgumentException("missing eventId"))
+                dataSource.updateEvent(
+                    eventId = id,
+                    title = proposal.newTitle ?: proposal.title,
+                    startMillis = proposal.startMillis,
+                    endMillis = proposal.endMillis,
+                    location = proposal.location
+                ).map { ok ->
+                    if (ok) "캘린더의 '${proposal.newTitle ?: proposal.title}' 일정을 수정했습니다."
+                    else error("일정 수정에 실패했습니다.")
+                }
+            }
+
+            CalendarMutationAction.DELETE -> {
+                val id = proposal.targetEventId ?: return Result.failure(IllegalArgumentException("missing eventId"))
+                dataSource.deleteEvent(id).map { ok ->
+                    if (ok) "캘린더에서 '${proposal.title}' 일정을 삭제했습니다."
+                    else error("일정 삭제에 실패했습니다.")
+                }
+            }
+        }
+    }
+
+    private fun parseHmTime(raw: String): LocalTime? {
+        if (raw.isBlank()) return null
+        val m = Regex("""(\d{1,2})\s*[:시]\s*(\d{1,2})?""").find(raw.trim()) ?: return null
+        val h = m.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: return null
+        val min = m.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+        return LocalTime.of(h, min)
     }
 }

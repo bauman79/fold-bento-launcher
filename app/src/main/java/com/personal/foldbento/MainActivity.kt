@@ -20,12 +20,15 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -77,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -161,6 +166,13 @@ class MainActivity : ComponentActivity() {
             viewModel.widgetHostManager.deleteWidgetId(widgetId)
             resetPendingWidget()
         }
+    }
+
+    private val requestCalendarPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        viewModel.refreshCalendarEvents()
+        viewModel.refreshVisibleDeviceCalendars()
     }
 
     private val pickPhotosLauncher = registerForActivityResult(
@@ -330,7 +342,12 @@ class MainActivity : ComponentActivity() {
                     pickedPhotoIndices = pickedPhotoIndices,
                     weatherMap = weatherMap,
                     onRequestCalendarPermission = {
-                        requestPermissionLauncher.launch(android.Manifest.permission.READ_CALENDAR)
+                        requestCalendarPermissionsLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_CALENDAR,
+                                android.Manifest.permission.WRITE_CALENDAR
+                            )
+                        )
                     },
                     onRequestMediaPermission = {
                         requestPermissionLauncher.launch(viewModel.galleryManager.requiredMediaPermission())
@@ -441,44 +458,64 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private sealed class PackedRow {
+internal sealed class PackedRow {
     data class Full(val block: DashboardBlock) : PackedRow()
-    data class HalfPair(val left: DashboardBlock, val right: DashboardBlock?) : PackedRow()
+    data class Multi(val items: List<DashboardBlock>) : PackedRow()
 
     fun key(): String = when (this) {
         is Full -> block.id
-        is HalfPair -> "${left.id}_${right?.id ?: "empty"}"
+        is Multi -> items.joinToString("_") { it.id }
     }
 }
 
 /**
- * Packs ANY consecutive widthSpan == 1 blocks into side-by-side 2-column rows; widthSpan == 2 spans full width!
+ * Packs consecutive quarter-width (1u) and half-width (2u) blocks into 4-unit Bento rows;
+ * full-width (4u) blocks span the entire row. Fully backwards-compatible with existing 1/2 & Full layouts!
  */
-private fun packBlocksIntoRows(blocks: List<DashboardBlock>): List<PackedRow> {
+internal fun packBlocksIntoRows(blocks: List<DashboardBlock>): List<PackedRow> {
     val rows = mutableListOf<PackedRow>()
     var i = 0
     while (i < blocks.size) {
         val cur = blocks[i]
-        if (cur.widthSpan == 1) {
-            val next = blocks.getOrNull(i + 1)
-            if (next != null && next.widthSpan == 1) {
-                rows.add(PackedRow.HalfPair(cur, next))
-                i += 2
-            } else {
-                rows.add(PackedRow.HalfPair(cur, null))
-                i += 1
-            }
-        } else {
+        val u = cur.gridUnits()
+        if (u >= 4) {
             rows.add(PackedRow.Full(cur))
             i += 1
+        } else {
+            val rowItems = mutableListOf(cur)
+            var used = u
+            i += 1
+            while (i < blocks.size && used < 4) {
+                val next = blocks[i]
+                val nu = next.gridUnits()
+                if (nu < 4 && used + nu <= 4) {
+                    rowItems.add(next)
+                    used += nu
+                    i += 1
+                } else {
+                    break
+                }
+            }
+            rows.add(PackedRow.Multi(rowItems))
         }
     }
     return rows
 }
 
-private fun PackedRow.blocks(): List<DashboardBlock> = when (this) {
+internal fun PackedRow.blocks(): List<DashboardBlock> = when (this) {
     is PackedRow.Full -> listOf(block)
-    is PackedRow.HalfPair -> listOfNotNull(left, right)
+    is PackedRow.Multi -> items
+}
+
+/**
+ * macOS Dock-style Gaussian magnification curve for swipe-scrubbing tab icons.
+ * Returns 1.0f when idle, up to ~1.42f directly under the pointer, with smooth neighbor swell.
+ */
+internal fun computeDockMagnification(pointerIndexFloat: Float?, itemIndex: Int): Float {
+    if (pointerIndexFloat == null) return 1f
+    val dist = kotlin.math.abs(pointerIndexFloat - itemIndex.toFloat())
+    if (dist > 2.2f) return 1f
+    return (1f + 0.42f * kotlin.math.exp(-dist * dist * 1.15f)).coerceIn(1f, 1.44f)
 }
 
 private fun PackedRow.compressibleMinHeightDp(): Int? {
@@ -1067,34 +1104,34 @@ private fun LauncherRootScreen(
                             fun RenderPackedRow(row: PackedRow, baseIdx: Int, fillAssignedHeight: Boolean = false) {
                                 when (row) {
                                     is PackedRow.Full -> renderBlock(row.block, false, fillAssignedHeight, baseIdx)
-                                    is PackedRow.HalfPair -> {
-                                        val paired = row.right != null
+                                    is PackedRow.Multi -> {
+                                        val multiItem = row.items.size > 1
+                                        val usedUnits = row.items.sumOf { it.gridUnits() }
+                                        val rowGap = if (row.items.any { it.widthSpan == 0 }) (cardGap - 3.dp).coerceAtLeast(6.dp) else cardGap
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .then(
                                                     when {
                                                         fillAssignedHeight -> Modifier.fillMaxHeight()
-                                                        paired -> Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                                                        multiItem -> Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Max)
                                                         else -> Modifier
                                                     }
                                                 ),
-                                            horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                            horizontalArrangement = Arrangement.spacedBy(rowGap),
                                             verticalAlignment = Alignment.Top
                                         ) {
-                                            Box(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .then(if (paired || fillAssignedHeight) Modifier.fillMaxHeight() else Modifier)
-                                            ) { renderBlock(row.left, true, paired || fillAssignedHeight, baseIdx) }
-                                            if (row.right != null) {
+                                            row.items.forEachIndexed { idx, item ->
                                                 Box(
                                                     Modifier
-                                                        .weight(1f)
-                                                        .fillMaxHeight()
-                                                ) { renderBlock(row.right, true, true, baseIdx + 1) }
-                                            } else {
-                                                Spacer(Modifier.weight(1f))
+                                                        .weight(item.gridUnits().toFloat())
+                                                        .then(if (multiItem || fillAssignedHeight) Modifier.fillMaxHeight() else Modifier)
+                                                ) {
+                                                    renderBlock(item, true, multiItem || fillAssignedHeight, baseIdx + idx)
+                                                }
+                                            }
+                                            if (usedUnits < 4) {
+                                                Spacer(Modifier.weight((4 - usedUnits).toFloat()))
                                             }
                                         }
                                     }
@@ -1293,58 +1330,141 @@ private fun LauncherRootScreen(
                         // Open space between top toolbar group and bottom tab bar group (iPhone Duo HIG)
                         Spacer(Modifier.weight(1f))
 
-                        // Bottom Vertical Tab Bar Liquid Glass Capsule
-                        Column(
-                            modifier = Modifier
-                                .width(54.dp)
-                                .shadow(16.dp, CircleShape, clip = false)
-                                .clip(CircleShape)
-                                .background(glassFill)
-                                .border(1.dp, glassRim, CircleShape)
-                                .padding(vertical = 6.dp, horizontal = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            tabs.forEachIndexed { idx, tab ->
-                                val active = idx == pagerState.currentPage
-                                val pillSize by animateDpAsState(
-                                    targetValue = if (active) 44.dp else 42.dp,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-                                    label = "duo-tab-size"
-                                )
-                                val pillBg by animateColorAsState(
-                                    targetValue = if (active) activeGlassFill else Color.Transparent,
-                                    label = "duo-tab-bg"
-                                )
+                        // Bottom Vertical Tab Bar Liquid Glass Capsule (with optional macOS Dock vertical swipe magnification!)
+                        var railDragY by remember { mutableStateOf<Float?>(null) }
+                        var railHeightPx by remember { mutableStateOf(1f) }
+                        var lastRailHoverIdx by remember { mutableStateOf(-1) }
+                        val railPointerIdx: Float? = railDragY?.let { y ->
+                            if (tabs.isEmpty()) null
+                            else ((y / railHeightPx.coerceAtLeast(1f)) * tabs.size - 0.5f).coerceIn(-0.4f, tabs.size - 0.6f)
+                        }
+                        val railHoveredIdx: Int? = railPointerIdx?.let {
+                            kotlin.math.round(it).toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                        }
+
+                        Box(contentAlignment = Alignment.CenterEnd) {
+                            if (state.dockSwipeMode && railHoveredIdx != null && railHoveredIdx in tabs.indices) {
                                 Box(
                                     modifier = Modifier
-                                        .size(pillSize)
-                                        .then(if (active && !colors.isDark) Modifier.shadow(4.dp, CircleShape, clip = false) else Modifier)
-                                        .clip(CircleShape)
-                                        .background(pillBg)
-                                        .border(
-                                            width = if (active) 0.8.dp else 0.dp,
-                                            color = if (active) activeGlassRim else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
-                                    contentAlignment = Alignment.Center
+                                        .offset(x = (-66).dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.darkCard)
+                                        .border(1.dp, colors.accent, RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = tabIconVector(tab.iconKey),
-                                        contentDescription = tab.title,
-                                        tint = if (active) activeIconTint else inactiveIconTint,
-                                        modifier = Modifier.size(21.dp)
+                                    Text(
+                                        text = tabs[railHoveredIdx].title,
+                                        color = colors.darkCardFg,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                    if (active && colors.isMatrix) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.signalRed)
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .width(54.dp)
+                                    .onGloballyPositioned { coords ->
+                                        railHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
+                                    }
+                                    .then(
+                                        if (state.dockSwipeMode) {
+                                            Modifier.pointerInput(tabs.size, state.dockSwipeMode) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = { offset ->
+                                                        railDragY = offset.y
+                                                        val idx = ((offset.y / railHeightPx.coerceAtLeast(1f)) * tabs.size)
+                                                            .toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                                                        lastRailHoverIdx = idx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    },
+                                                    onVerticalDrag = { change, _ ->
+                                                        change.consume()
+                                                        val y = change.position.y.coerceIn(0f, railHeightPx)
+                                                        railDragY = y
+                                                        val idx = ((y / railHeightPx.coerceAtLeast(1f)) * tabs.size)
+                                                            .toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                                                        if (idx != lastRailHoverIdx) {
+                                                            lastRailHoverIdx = idx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        val target = lastRailHoverIdx
+                                                        railDragY = null
+                                                        lastRailHoverIdx = -1
+                                                        if (target in tabs.indices) {
+                                                            scope.launch { pagerState.animateScrollToPage(target) }
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        railDragY = null
+                                                        lastRailHoverIdx = -1
+                                                    }
+                                                )
+                                            }
+                                        } else Modifier
+                                    )
+                                    .shadow(16.dp, CircleShape, clip = false)
+                                    .clip(CircleShape)
+                                    .background(glassFill)
+                                    .border(1.dp, glassRim, CircleShape)
+                                    .padding(vertical = 6.dp, horizontal = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    val active = idx == pagerState.currentPage
+                                    val isHovered = railHoveredIdx == idx
+                                    val magTarget = if (state.dockSwipeMode) computeDockMagnification(railPointerIdx, idx) else 1f
+                                    val magScale by animateFloatAsState(
+                                        targetValue = magTarget,
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                                        label = "rail-mag-$idx"
+                                    )
+                                    val pillSize by animateDpAsState(
+                                        targetValue = if (active) 44.dp else 42.dp,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                                        label = "duo-tab-size"
+                                    )
+                                    val pillBg by animateColorAsState(
+                                        targetValue = if (active || isHovered) activeGlassFill else Color.Transparent,
+                                        label = "duo-tab-bg"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(pillSize)
+                                            .graphicsLayer {
+                                                scaleX = magScale
+                                                scaleY = magScale
+                                                translationX = -(magScale - 1f) * 26f
+                                            }
+                                            .then(if (active && !colors.isDark) Modifier.shadow(4.dp, CircleShape, clip = false) else Modifier)
+                                            .clip(CircleShape)
+                                            .background(pillBg)
+                                            .border(
+                                                width = if (active || isHovered) 0.8.dp else 0.dp,
+                                                color = if (isHovered) colors.accent else if (active) activeGlassRim else Color.Transparent,
+                                                shape = CircleShape
+                                            )
+                                            .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tabIconVector(tab.iconKey),
+                                            contentDescription = tab.title,
+                                            tint = if (active || isHovered) activeIconTint else inactiveIconTint,
+                                            modifier = Modifier.size(21.dp)
                                         )
+                                        if (active && colors.isMatrix) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.signalRed)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1395,90 +1515,173 @@ private fun LauncherRootScreen(
                         }
                     }
                 } else {
-                    // Cover Screen: Classic Floating Icon-Only Bottom Dock + Action FAB
+                    // Cover Screen: Floating Icon-Only Bottom Dock (with optional macOS Dock horizontal swipe magnification!) + Action FAB
                     val dockShape = if (colors.isMatrix) RoundedCornerShape(18.dp) else CircleShape
                     val itemShape = if (colors.isMatrix) RoundedCornerShape(13.dp) else CircleShape
-                    Row(
+                    var dockDragX by remember { mutableStateOf<Float?>(null) }
+                    var dockWidthPx by remember { mutableStateOf(1f) }
+                    var lastDockHoverIdx by remember { mutableStateOf(-1) }
+                    val dockPointerIdx: Float? = dockDragX?.let { x ->
+                        if (tabs.isEmpty()) null
+                        else ((x / dockWidthPx.coerceAtLeast(1f)) * tabs.size - 0.5f).coerceIn(-0.4f, tabs.size - 0.6f)
+                    }
+                    val dockHoveredIdx: Int? = dockPointerIdx?.let {
+                        kotlin.math.round(it).toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                    }
+
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .onGloballyPositioned { coords ->
-                                    measuredDockTopYPx = coords.boundsInRoot().top
-                                }
-                                .shadow(12.dp, dockShape, clip = false)
-                                .clip(dockShape)
-                                .background(colors.dockBg)
-                                .border(1.dp, colors.border, dockShape)
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            tabs.forEachIndexed { idx, tab ->
-                                val active = idx == pagerState.currentPage
-                                val pillSize by animateDpAsState(
-                                    targetValue = if (active) 46.dp else 44.dp,
-                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
-                                    label = "tab-pill-size"
+                        if (state.dockSwipeMode && dockHoveredIdx != null && dockHoveredIdx in tabs.indices) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.darkCard)
+                                    .border(1.dp, colors.accent, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = tabs[dockHoveredIdx].title,
+                                    color = colors.darkCardFg,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .size(pillSize)
-                                        .clip(itemShape)
-                                        .background(if (active) colors.pill else Color.Transparent)
-                                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = tabIconVector(tab.iconKey),
-                                        contentDescription = tab.title,
-                                        tint = if (active) colors.pillFg else colors.muted,
-                                        modifier = Modifier.size(22.dp)
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        measuredDockTopYPx = coords.boundsInRoot().top
+                                        dockWidthPx = coords.size.width.toFloat().coerceAtLeast(1f)
+                                    }
+                                    .then(
+                                        if (state.dockSwipeMode) {
+                                            Modifier.pointerInput(tabs.size, state.dockSwipeMode) {
+                                                detectHorizontalDragGestures(
+                                                    onDragStart = { offset ->
+                                                        dockDragX = offset.x
+                                                        val idx = ((offset.x / dockWidthPx.coerceAtLeast(1f)) * tabs.size)
+                                                            .toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                                                        lastDockHoverIdx = idx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    },
+                                                    onHorizontalDrag = { change, _ ->
+                                                        change.consume()
+                                                        val x = change.position.x.coerceIn(0f, dockWidthPx)
+                                                        dockDragX = x
+                                                        val idx = ((x / dockWidthPx.coerceAtLeast(1f)) * tabs.size)
+                                                            .toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+                                                        if (idx != lastDockHoverIdx) {
+                                                            lastDockHoverIdx = idx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        val target = lastDockHoverIdx
+                                                        dockDragX = null
+                                                        lastDockHoverIdx = -1
+                                                        if (target in tabs.indices) {
+                                                            scope.launch { pagerState.animateScrollToPage(target) }
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        dockDragX = null
+                                                        lastDockHoverIdx = -1
+                                                    }
+                                                )
+                                            }
+                                        } else Modifier
                                     )
-                                    if (active && colors.isMatrix) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(5.dp)
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.signalRed)
+                                    .shadow(12.dp, dockShape, clip = false)
+                                    .clip(dockShape)
+                                    .background(colors.dockBg)
+                                    .border(1.dp, colors.border, dockShape)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    val active = idx == pagerState.currentPage
+                                    val isHovered = dockHoveredIdx == idx
+                                    val magTarget = if (state.dockSwipeMode) computeDockMagnification(dockPointerIdx, idx) else 1f
+                                    val magScale by animateFloatAsState(
+                                        targetValue = magTarget,
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                                        label = "dock-mag-$idx"
+                                    )
+                                    val pillSize by animateDpAsState(
+                                        targetValue = if (active) 46.dp else 44.dp,
+                                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                                        label = "tab-pill-size"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(pillSize)
+                                            .graphicsLayer {
+                                                scaleX = magScale
+                                                scaleY = magScale
+                                                translationY = -(magScale - 1f) * 28f
+                                            }
+                                            .clip(itemShape)
+                                            .background(if (active || isHovered) colors.pill else Color.Transparent)
+                                            .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tabIconVector(tab.iconKey),
+                                            contentDescription = tab.title,
+                                            tint = if (active || isHovered) colors.pillFg else colors.muted,
+                                            modifier = Modifier.size(22.dp)
                                         )
+                                        if (active && colors.isMatrix) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(5.dp)
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.signalRed)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        val fabBg = if (colors.isMatrix) colors.signalRed else colors.darkCard
-                        val fabFg = if (colors.isMatrix) Color.White else colors.darkCardFg
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .shadow(12.dp, dockShape, clip = false)
-                                .clip(dockShape)
-                                .background(fabBg)
-                                .clickable {
-                                    if (activeTab.isAppsDrawer) showSettingsSheet = true
-                                    else if (editMode) viewModel.toggleEditMode(false)
-                                    else showAddSheet = true
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    activeTab.isAppsDrawer -> Icons.Rounded.Tune
-                                    editMode -> Icons.Rounded.Check
-                                    else -> Icons.Rounded.Add
-                                },
-                                contentDescription = "추가 및 편집",
-                                tint = fabFg,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            val fabBg = if (colors.isMatrix) colors.signalRed else colors.darkCard
+                            val fabFg = if (colors.isMatrix) Color.White else colors.darkCardFg
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .shadow(12.dp, dockShape, clip = false)
+                                    .clip(dockShape)
+                                    .background(fabBg)
+                                    .clickable {
+                                        if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                        else if (editMode) viewModel.toggleEditMode(false)
+                                        else showAddSheet = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        activeTab.isAppsDrawer -> Icons.Rounded.Tune
+                                        editMode -> Icons.Rounded.Check
+                                        else -> Icons.Rounded.Add
+                                    },
+                                    contentDescription = "추가 및 편집",
+                                    tint = fabFg,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1524,7 +1727,9 @@ private fun LauncherRootScreen(
                     onVoiceDoubleTap = { viewModel.toggleVoiceConversation() },
                     onVoiceDoubleTapFor = { ch -> viewModel.toggleVoiceConversation(ch) },
                     onVoiceToggleMute = { viewModel.toggleVoiceMute() },
-                    onVoiceStop = { viewModel.stopVoiceConversation("manual_stop") }
+                    onVoiceStop = { viewModel.stopVoiceConversation("manual_stop") },
+                    onApproveCalendarMutation = { viewModel.approvePendingCalendarMutation() },
+                    onRejectCalendarMutation = { viewModel.rejectPendingCalendarMutation() }
                 )
             }
 
@@ -1752,6 +1957,8 @@ private fun LauncherRootScreen(
             onExportBackup = onExportBackup,
             onImportBackup = onImportBackup,
             onOpenHomeSettings = onOpenHomeSettings,
+            dockSwipeMode = state.dockSwipeMode,
+            onToggleDockSwipeMode = { viewModel.setDockSwipeMode(it) },
             appUpdateUi = updateUi,
             onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false) },
             onDownloadInstallUpdate = { viewModel.downloadAndInstallAppUpdate() },

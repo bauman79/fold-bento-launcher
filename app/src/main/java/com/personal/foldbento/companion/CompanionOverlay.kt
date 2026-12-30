@@ -294,6 +294,8 @@ fun LauncherCompanionLayer(
     onVoiceDoubleTapFor: ((CompanionCharacter) -> Unit)? = null,
     onVoiceToggleMute: () -> Unit = {},
     onVoiceStop: () -> Unit = {},
+    onApproveCalendarMutation: () -> Unit = {},
+    onRejectCalendarMutation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
@@ -948,6 +950,61 @@ fun LauncherCompanionLayer(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    val pendingCal = voiceUi.pendingCalendarMutation
+                    if (pendingCal != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1D2434))
+                                .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "📅 ${pendingCal.action.labelKr} 승인 요청",
+                                color = Color(0xFFFDE68A),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = pendingCal.summaryKr,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF22C55E))
+                                        .clickable(onClick = onApproveCalendarMutation)
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("허용", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable(onClick = onRejectCalendarMutation)
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("취소", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
 
                     // Compact Expandable Grounding / Source Card (opens browser ONLY when user explicitly taps a source!)
                     if (grounding != null && grounding.hasDisplayableContent) {

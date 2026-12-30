@@ -27,6 +27,7 @@ data class VoiceSessionConfig(
     val voice: String,
     val systemInstruction: String,
     val scheduleToolEnabled: Boolean,
+    val scheduleWriteToolEnabled: Boolean = false,
     val weatherToolEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
     val memoryToolEnabled: Boolean = true
@@ -313,6 +314,28 @@ internal object VoiceToolSchemas {
                 .put("query", JSONObject().put("type", "string").put("description", "공개 웹 검색어 (개인 일정·이름·주소·키 제외)"))
         )
         .put("required", JSONArray(listOf("query")))
+
+    fun manageScheduleParametersJson(): JSONObject = JSONObject()
+        .put("type", "object")
+        .put(
+            "properties",
+            JSONObject()
+                .put(
+                    "action",
+                    JSONObject()
+                        .put("type", "string")
+                        .put("enum", JSONArray(listOf("add", "update", "delete")))
+                        .put("description", "add(일정 추가), update(기존 일정 시간·제목·장소 수정), delete(일정 삭제)")
+                )
+                .put("title", JSONObject().put("type", "string").put("description", "추가할 일정 제목 또는 수정·삭제할 기존 일정 제목"))
+                .put("new_title", JSONObject().put("type", "string").put("description", "update 시 변경할 새 제목 (선택)"))
+                .put("date", JSONObject().put("type", "string").put("description", "날짜: today, tomorrow, friday 또는 YYYY-MM-DD"))
+                .put("start_time", JSONObject().put("type", "string").put("description", "시작 시각 24시간 HH:mm (예: 15:00)"))
+                .put("end_time", JSONObject().put("type", "string").put("description", "종료 시각 24시간 HH:mm (예: 16:00, 미지정 시 1시간)"))
+                .put("all_day", JSONObject().put("type", "boolean").put("description", "종일 일정 여부"))
+                .put("location", JSONObject().put("type", "string").put("description", "장소 (선택)"))
+        )
+        .put("required", JSONArray(listOf("action", "title")))
 }
 
 /**
@@ -393,6 +416,14 @@ class GeminiLiveClient(
                         .put("name", ScheduleQueryEngine.TOOL_NAME)
                         .put("description", "기기 캘린더에서 사용자의 개인 일정을 읽기 전용으로 조회한다.")
                         .put("parameters", VoiceToolSchemas.scheduleParametersJson())
+                )
+            }
+            if (config.scheduleWriteToolEnabled) {
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
+                        .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
+                        .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
                 )
             }
             if (config.memoryToolEnabled) {
@@ -690,6 +721,15 @@ class OpenAiRealtimeClient(
                             .put("name", ScheduleQueryEngine.TOOL_NAME)
                             .put("description", "기기 캘린더에서 사용자의 개인 일정을 읽기 전용으로 조회한다.")
                             .put("parameters", VoiceToolSchemas.scheduleParametersJson())
+                    )
+                }
+                if (config.scheduleWriteToolEnabled) {
+                    toolsArr.put(
+                        JSONObject()
+                            .put("type", "function")
+                            .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
+                            .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
+                            .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
                     )
                 }
                 if (config.webSearchEnabled) {

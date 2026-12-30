@@ -467,17 +467,197 @@ internal fun WeatherSlimPillCard(
         }
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.16f)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = if (isClear) Icons.Rounded.WbSunny else Icons.Rounded.WbCloudy,
-                contentDescription = snap.conditionKr,
-                tint = if (isClear) Color(0xFFFFB020) else accent,
-                modifier = Modifier.size(20.dp)
+            AnimatedBaumanWeatherIcon(
+                snap = snap,
+                tint = fg,
+                accentColor = accent,
+                modifier = Modifier.size(28.dp)
             )
+        }
+    }
+}
+
+internal enum class WeatherVisualKind {
+    SUN, MOON, CLOUD, RAIN, SNOW, WIND
+}
+
+internal fun resolveWeatherVisualKind(
+    weatherCode: Int,
+    conditionKr: String,
+    conditionTech: String,
+    hourOfDay: Int
+): WeatherVisualKind {
+    val kr = conditionKr.trim()
+    val tech = conditionTech.trim().uppercase()
+    return when {
+        weatherCode in 71..77 || weatherCode in 85..86 || kr.contains("눈") || tech.contains("SNOW") -> WeatherVisualKind.SNOW
+        weatherCode in 51..67 || weatherCode in 80..82 || weatherCode in 95..99 ||
+            kr.contains("비") || kr.contains("소나기") || tech.contains("RAIN") || tech.contains("STORM") -> WeatherVisualKind.RAIN
+        weatherCode == 45 || weatherCode == 48 || kr.contains("바람") || kr.contains("안개") || tech.contains("WIND") || tech.contains("FOG") -> WeatherVisualKind.WIND
+        weatherCode in 1..3 || kr.contains("구름") || kr.contains("흐") || tech.contains("CLD") || tech.contains("OVC") -> WeatherVisualKind.CLOUD
+        else -> if (hourOfDay in 6..18) WeatherVisualKind.SUN else WeatherVisualKind.MOON
+    }
+}
+
+/**
+ * Subtle, architectural Bauman-style animated weather icon supporting Sun, Moon, Cloud, Rain, Snow, and Wind.
+ */
+@Composable
+internal fun AnimatedBaumanWeatherIcon(
+    snap: WeatherSnapshot,
+    tint: Color,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val hour = remember(snap.weatherCode, snap.conditionKr) { java.time.LocalTime.now().hour }
+    val kind = remember(snap.weatherCode, snap.conditionKr, snap.conditionTech, hour) {
+        resolveWeatherVisualKind(snap.weatherCode, snap.conditionKr, snap.conditionTech, hour)
+    }
+    val infinite = androidx.compose.animation.core.rememberInfiniteTransition(label = "bauman-weather-anim")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 4800,
+                easing = androidx.compose.animation.core.LinearEasing
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "weather-phase"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val twoPi = (kotlin.math.PI * 2.0).toFloat()
+        val wave = kotlin.math.sin(phase * twoPi)
+
+        fun drawMinimalCloud(offsetX: Float, baseY: Float, scale: Float, cloudColor: Color) {
+            val rMain = w * 0.19f * scale
+            val rLeft = w * 0.14f * scale
+            val rRight = w * 0.13f * scale
+            val center = cx + offsetX
+            drawCircle(cloudColor, radius = rMain, center = Offset(center - rMain * 0.12f, baseY - rMain * 0.25f))
+            drawCircle(cloudColor, radius = rLeft, center = Offset(center - rMain * 0.95f, baseY + rMain * 0.08f))
+            drawCircle(cloudColor, radius = rRight, center = Offset(center + rMain * 0.88f, baseY + rMain * 0.12f))
+            drawRoundRect(
+                color = cloudColor,
+                topLeft = Offset(center - rMain * 1.45f, baseY - rMain * 0.05f),
+                size = Size(rMain * 2.9f, rMain * 0.88f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(rMain * 0.45f, rMain * 0.45f)
+            )
+        }
+
+        when (kind) {
+            WeatherVisualKind.SUN -> {
+                val sunColor = Color(0xFFFFB020)
+                val r = w * (0.21f + wave * 0.015f)
+                drawCircle(sunColor.copy(alpha = 0.20f), radius = r * 1.45f, center = Offset(cx, cy))
+                drawCircle(sunColor, radius = r, center = Offset(cx, cy))
+                val rotOffset = phase * twoPi * 0.25f
+                for (i in 0 until 8) {
+                    val ang = rotOffset + i * (twoPi / 8f)
+                    val r0 = r * 1.32f
+                    val r1 = r * (1.72f + if (i % 2 == 0) wave * 0.08f else -wave * 0.08f)
+                    drawLine(
+                        color = sunColor.copy(alpha = 0.88f),
+                        start = Offset(cx + kotlin.math.cos(ang) * r0, cy + kotlin.math.sin(ang) * r0),
+                        end = Offset(cx + kotlin.math.cos(ang) * r1, cy + kotlin.math.sin(ang) * r1),
+                        strokeWidth = (w * 0.065f).coerceAtLeast(1.8f),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            WeatherVisualKind.MOON -> {
+                val moonColor = Color(0xFFFDE68A)
+                val tiltY = wave * h * 0.03f
+                val moonR = w * 0.26f
+                val moonCenter = Offset(cx - w * 0.04f, cy + tiltY)
+                drawCircle(moonColor, radius = moonR, center = moonCenter)
+                // Crescent cutout using subtle ambient tint contrast
+                drawCircle(
+                    color = Color(0xFF1A1E28).copy(alpha = 0.82f),
+                    radius = moonR * 0.82f,
+                    center = Offset(moonCenter.x + moonR * 0.44f, moonCenter.y - moonR * 0.24f)
+                )
+                // Two gently twinkling stars
+                val starAlpha1 = 0.35f + 0.65f * ((wave + 1f) * 0.5f)
+                val starAlpha2 = 0.35f + 0.65f * (1f - (wave + 1f) * 0.5f)
+                drawCircle(moonColor.copy(alpha = starAlpha1), radius = w * 0.045f, center = Offset(cx + w * 0.28f, cy - h * 0.24f))
+                drawCircle(moonColor.copy(alpha = starAlpha2), radius = w * 0.032f, center = Offset(cx + w * 0.16f, cy + h * 0.22f))
+            }
+
+            WeatherVisualKind.CLOUD -> {
+                val drift = wave * w * 0.065f
+                drawMinimalCloud(offsetX = -drift * 0.6f, baseY = cy - h * 0.08f, scale = 0.82f, cloudColor = tint.copy(alpha = 0.38f))
+                drawMinimalCloud(offsetX = drift, baseY = cy + h * 0.08f, scale = 1.05f, cloudColor = tint.copy(alpha = 0.88f))
+            }
+
+            WeatherVisualKind.RAIN -> {
+                val drift = wave * w * 0.035f
+                drawMinimalCloud(offsetX = drift, baseY = cy - h * 0.14f, scale = 0.96f, cloudColor = tint.copy(alpha = 0.86f))
+                val rainColor = Color(0xFF38BDF8)
+                val dropCols = listOf(-0.20f, 0.0f, 0.20f)
+                dropCols.forEachIndexed { idx, xFrac ->
+                    val p = (phase * 2.4f + idx * 0.33f) % 1f
+                    val startX = cx + w * xFrac - p * w * 0.07f
+                    val startY = cy + h * 0.08f + p * h * 0.30f
+                    val dropAlpha = (1f - kotlin.math.abs(p - 0.5f) * 2f).coerceIn(0.15f, 0.95f)
+                    drawLine(
+                        color = rainColor.copy(alpha = dropAlpha),
+                        start = Offset(startX, startY),
+                        end = Offset(startX - w * 0.045f, startY + h * 0.13f),
+                        strokeWidth = (w * 0.06f).coerceAtLeast(1.8f),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            WeatherVisualKind.SNOW -> {
+                val drift = wave * w * 0.03f
+                drawMinimalCloud(offsetX = drift, baseY = cy - h * 0.14f, scale = 0.96f, cloudColor = tint.copy(alpha = 0.85f))
+                val snowColor = Color(0xFFBAE6FD)
+                val cols = listOf(-0.22f, 0.0f, 0.22f)
+                cols.forEachIndexed { idx, xFrac ->
+                    val p = (phase * 1.5f + idx * 0.35f) % 1f
+                    val sway = kotlin.math.sin((phase + idx * 0.25f) * twoPi) * w * 0.05f
+                    val sx = cx + w * xFrac + sway
+                    val sy = cy + h * 0.08f + p * h * 0.34f
+                    val alpha = (1f - kotlin.math.abs(p - 0.5f) * 2f).coerceIn(0.2f, 0.95f)
+                    drawCircle(snowColor.copy(alpha = alpha), radius = (w * 0.055f).coerceAtLeast(1.8f), center = Offset(sx, sy))
+                }
+            }
+
+            WeatherVisualKind.WIND -> {
+                val windColor = accentColor.copy(alpha = 0.88f)
+                val lines = listOf(
+                    Triple(0.30f, 0.72f, 0.0f),
+                    Triple(0.50f, 0.86f, 0.33f),
+                    Triple(0.70f, 0.64f, 0.66f)
+                )
+                lines.forEach { (yFrac, lenFrac, shift) ->
+                    val slide = kotlin.math.sin((phase + shift) * twoPi) * w * 0.09f
+                    val x0 = w * 0.12f + slide
+                    val x1 = (x0 + w * lenFrac * 0.72f).coerceAtMost(w * 0.92f)
+                    val y = h * yFrac
+                    drawLine(
+                        color = windColor,
+                        start = Offset(x0.coerceAtLeast(w * 0.06f), y),
+                        end = Offset(x1, y),
+                        strokeWidth = (w * 0.065f).coerceAtLeast(1.8f),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
     }
 }

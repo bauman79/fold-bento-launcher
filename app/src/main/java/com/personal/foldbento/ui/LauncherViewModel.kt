@@ -949,10 +949,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setDockSwipeMode(enabled: Boolean) {
+        updateState { it.copy(dockSwipeMode = enabled) }
+    }
+
     fun toggleBlockWidthSpan(blockId: String) {
         pushUndoSnapshot()
         updateBlock(blockId) { blk ->
-            blk.copy(widthSpan = if (blk.widthSpan == 1) 2 else 1)
+            val next = if (blk.type == BlockType.WEB_SHORTCUT) {
+                when (blk.widthSpan) {
+                    0 -> 1
+                    1 -> 2
+                    else -> 0
+                }
+            } else {
+                if (blk.widthSpan == 1) 2 else 1
+            }
+            blk.copy(widthSpan = next)
         }
     }
 
@@ -1288,6 +1301,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun stopVoiceConversation(reason: String = "manual") {
         voiceSessionController.stopSession(reason)
+    }
+
+    fun approvePendingCalendarMutation() {
+        voiceSessionController.approvePendingCalendarMutation { success, msg ->
+            viewModelScope.launch {
+                showToast(msg)
+                if (success) {
+                    refreshCalendarEvents()
+                }
+            }
+        }
+    }
+
+    fun rejectPendingCalendarMutation() {
+        voiceSessionController.rejectPendingCalendarMutation()
+        showToast("캘린더 변경을 취소했습니다")
     }
 
     fun clearVoiceConversationMemory() {

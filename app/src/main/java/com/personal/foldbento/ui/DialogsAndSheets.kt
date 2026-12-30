@@ -599,7 +599,7 @@ fun AddBlockBottomSheet(
                 Triple(BlockType.FOCUS_TIMER, Icons.Rounded.Bolt, "집중 타이머 (2가지 스타일)" to "디지털 타이머 · 아크 링 카운트다운 (시간 자유 설정)"),
                 Triple(BlockType.THEME_SWITCH, Icons.Rounded.Contrast, "테마 스위치 (2가지 스타일)" to "풀 컨트롤 패널 · 나이트 모드 슬림 스위치 선택"),
                 Triple(BlockType.QUICK_SEARCH, Icons.Rounded.Search, "유니버설 퀵 서치" to "홈에서 초성 앱 검색 · 구글/네이버 웹 검색 바로 실행"),
-                Triple(BlockType.WEB_SHORTCUT, Icons.Rounded.Link, "웹앱 · 원탭 바로가기" to "Leender 등 웹앱 URL 또는 특정 앱 1탭 실행 카드"),
+                Triple(BlockType.WEB_SHORTCUT, Icons.Rounded.Link, "Bauman 듀얼 앱 키 · 바로가기 (1/4폭 NEW)" to "1/4폭 매트릭스 텍스트 버튼 · 탭 1번 앱 / ↓스와이프 2번 앱(노란 점) · 웹 URL"),
                 Triple(BlockType.SYSTEM_WIDGET, Icons.Rounded.Widgets, "외부 안드로이드 위젯" to "네이버 캘린더·리마인더·노션 등 실제 시스템 위젯"),
                 Triple(BlockType.APP_FOLDER, Icons.Rounded.CreateNewFolder, "앱 그룹 폴더 (통합형)" to "크기·레이아웃·박스모양(정사각/원형/아이콘만) 자유 조정"),
                 Triple(BlockType.PINNED_APPS, Icons.Rounded.Apps, "고정 앱 (퀵런치)" to "전화(커스텀 전화앱)·카톡·문자 등 박스 스타일 선택"),
@@ -1893,61 +1893,158 @@ private fun BlockEditorExtendedTypeContent(
 
                 BlockType.WEB_SHORTCUT -> {
                     var appQuery by remember { mutableStateOf("") }
+                    var pickerSlot by remember { mutableStateOf(0) } // 0 = 1st tap app, 1 = 2nd swipe-down app
                     val filteredApps = remember(installedApps, appQuery) {
                         if (appQuery.isBlank()) installedApps
                         else installedApps.filter { KoreanSearchUtil.matches(it.label, appQuery) }
                     }
+                    val primaryAppLabel = installedApps.firstOrNull { it.packageName == block.shortcutPackage }?.label
+                    val secondaryAppLabel = installedApps.firstOrNull { it.packageName == block.shortcutSwipePackage }?.label
+
+                    Text("버튼 가로 폭", color = colors.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(0 to "1/4폭 (미니 키)", 1 to "반폭 (1/2)", 2 to "전체폭").forEach { (spanVal, lbl) ->
+                            val active = block.widthSpan == spanVal
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.darkCard else colors.surface)
+                                    .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onUpdateBlock(
+                                            block.copy(
+                                                widthSpan = spanVal,
+                                                shortcutMatrixTextMode = if (spanVal == 0) true else block.shortcutMatrixTextMode
+                                            )
+                                        )
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(lbl, color = if (active) colors.darkCardFg else colors.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Bauman 매트릭스 텍스트 스타일", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("앱 아이콘 숨김 · 1번 앱 이름만 표시 · 2번 앱 연결 시 노란 점(●)", color = colors.muted, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = block.shortcutMatrixTextMode || block.widthSpan == 0,
+                            onCheckedChange = { checked -> onUpdateBlock(block.copy(shortcutMatrixTextMode = checked)) }
+                        )
+                    }
+
                     OutlinedTextField(
                         value = block.title,
                         onValueChange = { onUpdateBlock(block.copy(title = it)) },
-                        label = { Text("카드 이름 (예: LEENDER, 노션, 챗GPT)") },
+                        label = { Text("표시할 1번 앱 텍스트명 (비우면 앱 이름 자동 표시)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = block.subtitle,
-                        onValueChange = { onUpdateBlock(block.copy(subtitle = it)) },
-                        label = { Text("보조 설명") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = block.shortcutUrl,
-                        onValueChange = { onUpdateBlock(block.copy(shortcutUrl = it)) },
-                        label = { Text("웹 URL (예: https://plan.leender.app/)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("또는 설치된 PWA/앱 직접 연결 (선택 시 URL 대신 앱 실행)", color = colors.muted, fontSize = 11.sp)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            0 to "1번 앱 (탭) · ${primaryAppLabel ?: "미선택"}",
+                            1 to "2번 앱 (↓스와이프) · ${secondaryAppLabel ?: "없음"}"
+                        ).forEach { (slot, labelText) ->
+                            val active = pickerSlot == slot
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.accent else colors.surface)
+                                    .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                    .clickable { pickerSlot = slot }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = labelText,
+                                    color = if (active) colors.accentFg else colors.ink,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = appQuery,
                         onValueChange = { appQuery = it },
-                        placeholder = { Text("연결할 앱 검색 (예: Leender, 크롬...)", fontSize = 12.sp) },
+                        placeholder = {
+                            Text(
+                                if (pickerSlot == 0) "1번 앱(탭 실행) 검색..." else "2번 앱(아래로 스와이프 실행) 검색...",
+                                fontSize = 12.sp
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (block.shortcutPackage.isNotBlank()) {
+
+                    if (pickerSlot == 1 && block.shortcutSwipePackage.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { onUpdateBlock(block.copy(shortcutSwipePackage = "")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("2번 앱(아래로 스와이프) 연결 해제", fontSize = 12.sp)
+                        }
+                    } else if (pickerSlot == 0 && block.shortcutPackage.isNotBlank()) {
                         OutlinedButton(
                             onClick = { onUpdateBlock(block.copy(shortcutPackage = "")) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("연결된 앱 해제 (웹 URL 모드 사용)", fontSize = 12.sp)
+                            Text("1번 앱 해제 (웹 URL 모드 사용)", fontSize = 12.sp)
                         }
                     }
+
+                    val activePkg = if (pickerSlot == 0) block.shortcutPackage else block.shortcutSwipePackage
                     FullInstalledAppPickerList(
                         apps = filteredApps,
-                        selectedPackages = setOfNotNull(block.shortcutPackage.takeIf { it.isNotBlank() }),
+                        selectedPackages = setOfNotNull(activePkg.takeIf { it.isNotBlank() }),
                         onToggleApp = { app ->
-                            val active = block.shortcutPackage == app.packageName
-                            onUpdateBlock(
-                                block.copy(
-                                    shortcutPackage = if (active) "" else app.packageName,
-                                    title = if (!active && block.title.isBlank()) app.label else block.title
+                            val isSelected = activePkg == app.packageName
+                            if (pickerSlot == 0) {
+                                onUpdateBlock(
+                                    block.copy(
+                                        shortcutPackage = if (isSelected) "" else app.packageName,
+                                        title = if (!isSelected && (block.title.isBlank() || block.title == "바로가기")) app.label else block.title
+                                    )
                                 )
-                            )
+                            } else {
+                                onUpdateBlock(
+                                    block.copy(
+                                        shortcutSwipePackage = if (isSelected) "" else app.packageName
+                                    )
+                                )
+                            }
                         },
-                        listHeight = 260.dp
+                        listHeight = 220.dp
                     )
+
+                    if (!block.shortcutMatrixTextMode && block.widthSpan != 0) {
+                        OutlinedTextField(
+                            value = block.shortcutUrl,
+                            onValueChange = { onUpdateBlock(block.copy(shortcutUrl = it)) },
+                            label = { Text("또는 웹 URL (예: https://plan.leender.app/)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
                 BlockType.DEVICE_STATS -> {
@@ -2395,6 +2492,8 @@ fun SettingsBottomSheet(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenHomeSettings: () -> Unit,
+    dockSwipeMode: Boolean = false,
+    onToggleDockSwipeMode: (Boolean) -> Unit = {},
     appUpdateUi: com.personal.foldbento.data.AppUpdateUiState = com.personal.foldbento.data.AppUpdateUiState(),
     onCheckAppUpdate: () -> Unit = {},
     onDownloadInstallUpdate: () -> Unit = {},
@@ -2995,6 +3094,27 @@ fun SettingsBottomSheet(
                     }
 
                     SettingsCategoryTab.TABS -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface)
+                                .border(1.dp, if (dockSwipeMode) colors.accent else colors.border, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("독 탭 선택 방식 · 스와이프 확대 (macOS)", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (dockSwipeMode) "ON · 독/우측 레일을 문지르면 아이콘이 확대되며 선택됩니다" else "OFF · 기본 탭(터치) 선택 방식",
+                                    color = if (dockSwipeMode) colors.accent else colors.muted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(checked = dockSwipeMode, onCheckedChange = onToggleDockSwipeMode)
+                        }
+
                         // Tab Management
                         Column(
                             modifier = Modifier

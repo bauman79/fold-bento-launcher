@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -641,7 +642,11 @@ fun BentoBlockContainer(
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (block.widthSpan == 1) "½" else "전체",
+                        text = when (block.widthSpan) {
+                            0 -> "¼"
+                            1 -> "½"
+                            else -> "전체"
+                        },
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -1132,17 +1137,28 @@ private fun WeatherBentoCard(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "${snap.tempC}°",
-                    color = colors.ink,
-                    fontSize = if (isHalfWidth) 32.sp else 36.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
-                    letterSpacing = (-1).sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AnimatedBaumanWeatherIcon(
+                        snap = snap,
+                        tint = colors.ink,
+                        accentColor = thermalColor,
+                        modifier = Modifier.size(if (isHalfWidth) 30.dp else 36.dp)
+                    )
+                    Text(
+                        text = "${snap.tempC}°",
+                        color = colors.ink,
+                        fontSize = if (isHalfWidth) 30.sp else 36.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
+                        letterSpacing = (-1).sp
+                    )
+                }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = snap.conditionKr,
@@ -1966,6 +1982,15 @@ private fun PinnedAppsCard(
     val tileIconSize = if (cols == 5) 30.dp else 36.dp
     val colGap = if (cols == 5) 6.dp else 8.dp
 
+    val pages = remember(resolvedApps, cols) {
+        if (resolvedApps.isEmpty()) emptyList() else resolvedApps.chunked(cols)
+    }
+    val hasMultiplePages = pages.size > 1
+    val quickPagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = 0,
+        pageCount = { pages.size.coerceAtLeast(1) }
+    )
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2003,6 +2028,30 @@ private fun PinnedAppsCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable(onClick = onEditApps)
                 )
+            } else if (hasMultiplePages) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "${(quickPagerState.currentPage + 1).toString().padStart(2, '0')}/${pages.size.toString().padStart(2, '0')}",
+                        color = colors.accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(pages.size) { pIdx ->
+                            val isCur = pIdx == quickPagerState.currentPage
+                            Box(
+                                modifier = Modifier
+                                    .size(width = if (isCur) 12.dp else 4.dp, height = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCur) colors.accent else colors.muted.copy(alpha = 0.35f))
+                            )
+                        }
+                    }
+                }
             } else if (colors.isMatrix) {
                 Text(
                     text = "${resolvedApps.size}-CH",
@@ -2027,29 +2076,66 @@ private fun PinnedAppsCard(
             ) {
                 Text("탭해서 원하는 앱을 선택하세요", color = colors.muted, fontSize = 12.sp)
             }
+        } else if (!hasMultiplePages) {
+            val rowApps = pages.first()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(colGap)
+            ) {
+                rowApps.forEachIndexed { colIdx, app ->
+                    StyledAppIconTile(
+                        app = app,
+                        boxStyle = block.appBoxStyle,
+                        iconSize = tileIconSize,
+                        showLabel = block.showAppLabels,
+                        tagPrefix = "A${colIdx + 1}",
+                        modifier = Modifier.weight(1f),
+                        onClick = { if (editMode) onEditApps() else onLaunch(app.packageName) },
+                        onLongPress = onLongPress
+                    )
+                }
+                repeat(cols - rowApps.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
         } else {
-            val rows = resolvedApps.chunked(cols)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEachIndexed { rowIdx, rowApps ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(colGap)
-                    ) {
-                        rowApps.forEachIndexed { colIdx, app ->
-                            StyledAppIconTile(
-                                app = app,
-                                boxStyle = block.appBoxStyle,
-                                iconSize = tileIconSize,
-                                showLabel = block.showAppLabels,
-                                tagPrefix = "A${rowIdx * cols + colIdx + 1}",
-                                modifier = Modifier.weight(1f),
-                                onClick = { if (editMode) onEditApps() else onLaunch(app.packageName) },
-                                onLongPress = onLongPress
-                            )
-                        }
-                        repeat(cols - rowApps.size) {
-                            Spacer(Modifier.weight(1f))
-                        }
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = quickPagerState,
+                modifier = Modifier.fillMaxWidth(),
+                pageSpacing = 10.dp
+            ) { pageIdx ->
+                val pageApps = pages[pageIdx]
+                val pageOffset = kotlin.math.abs(
+                    (quickPagerState.currentPage - pageIdx) + quickPagerState.currentPageOffsetFraction
+                ).coerceIn(0f, 1f)
+                val depthScale = 0.90f + (1f - pageOffset) * 0.10f
+                val depthAlpha = 0.42f + (1f - pageOffset) * 0.58f
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = depthScale
+                            scaleY = depthScale
+                            alpha = depthAlpha
+                            translationY = pageOffset * 8f
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(colGap)
+                ) {
+                    pageApps.forEachIndexed { colIdx, app ->
+                        StyledAppIconTile(
+                            app = app,
+                            boxStyle = block.appBoxStyle,
+                            iconSize = tileIconSize,
+                            showLabel = block.showAppLabels,
+                            tagPrefix = "A${pageIdx * cols + colIdx + 1}",
+                            modifier = Modifier.weight(1f),
+                            onClick = { if (editMode) onEditApps() else onLaunch(app.packageName) },
+                            onLongPress = onLongPress
+                        )
+                    }
+                    repeat(cols - pageApps.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -5103,13 +5189,18 @@ private fun WebShortcutCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val shape = RoundedCornerShape(colors.cardRadius)
+    val density = LocalDensity.current
+    val isQuarter = block.widthSpan == 0
+    val useMatrixKeyMode = block.shortcutMatrixTextMode || isQuarter
+    val shape = RoundedCornerShape(if (isQuarter) 16.dp else colors.cardRadius)
     val linkedApp = appsByPackage[block.shortcutPackage]
+    val swipeApp = appsByPackage[block.shortcutSwipePackage]
+    val hasDualApp = swipeApp != null
     val displayDomain = remember(block.shortcutUrl) {
         runCatching { Uri.parse(block.shortcutUrl).host?.removePrefix("www.") }.getOrNull().orEmpty()
     }
 
-    fun launchTarget() {
+    fun launchPrimary() {
         if (editMode) {
             onConfigure()
             return
@@ -5137,14 +5228,134 @@ private fun WebShortcutCard(
         }
     }
 
+    fun launchSecondary() {
+        if (editMode) {
+            onConfigure()
+            return
+        }
+        val pkg = swipeApp?.packageName ?: return
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onLaunchPackage(pkg)
+    }
+
+    // Elastic downward pull feedback when swiping down to trigger the hidden 2nd app
+    var dragDownPx by remember(block.id) { mutableStateOf(0f) }
+    val smoothDragY by animateFloatAsState(targetValue = dragDownPx.coerceIn(0f, 32f), label = "dual-key-pull")
+    val swipeThresholdPx = with(density) { 26.dp.toPx() }
+    val swipeModifier = if (hasDualApp && !editMode) {
+        Modifier.pointerInput(block.id, block.shortcutSwipePackage, editMode) {
+            detectVerticalDragGestures(
+                onDragEnd = {
+                    if (dragDownPx >= swipeThresholdPx) {
+                        launchSecondary()
+                    }
+                    dragDownPx = 0f
+                },
+                onDragCancel = { dragDownPx = 0f },
+                onVerticalDrag = { change, dragAmount ->
+                    if (dragAmount > 0f || dragDownPx > 0f) {
+                        dragDownPx = (dragDownPx + dragAmount).coerceAtLeast(0f)
+                        if (dragDownPx > 6f) {
+                            change.consume()
+                        }
+                    }
+                }
+            )
+        }
+    } else Modifier
+
+    if (useMatrixKeyMode) {
+        val keyLabel = block.title.trim().ifBlank { linkedApp?.label ?: displayDomain.ifBlank { "KEY" } }
+        val pullRatio = (dragDownPx / swipeThresholdPx).coerceIn(0f, 1f)
+        val amberDot = Color(0xFFFACC15)
+        val borderCol = if (pullRatio > 0.55f && hasDualApp) amberDot else colors.border
+
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isQuarter) 74.dp else 82.dp)
+                .graphicsLayer {
+                    translationY = smoothDragY * 0.45f
+                    scaleX = 1f - pullRatio * 0.03f
+                    scaleY = 1f - pullRatio * 0.03f
+                }
+                .clip(shape)
+                .background(colors.darkCard)
+                .border(if (pullRatio > 0.55f) 1.6.dp else 1.dp, borderCol, shape)
+                .then(swipeModifier)
+                .combinedClickable(
+                    onClick = { launchPrimary() },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress()
+                    }
+                )
+                .padding(horizontal = if (isQuarter) 8.dp else 12.dp, vertical = 10.dp)
+        ) {
+            // Top-left subtle matrix tag / top-right yellow dual-app indicator dot!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 10.dp, height = 2.5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(colors.darkCardFg.copy(alpha = 0.24f))
+                )
+                if (hasDualApp) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (pullRatio > 0.4f) 8.dp else 6.5.dp)
+                            .clip(CircleShape)
+                            .background(amberDot)
+                    )
+                }
+            }
+
+            // Center: 1st app text name only (no app icon!) in Bauman Matrix keycap typography
+            Text(
+                text = keyLabel,
+                color = if (pullRatio > 0.65f && hasDualApp) amberDot else colors.darkCardFg,
+                fontSize = if (isQuarter) 12.sp else 14.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
+                maxLines = 2,
+                lineHeight = if (isQuarter) 15.sp else 18.sp,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 4.dp)
+            )
+
+            // Bottom subtle down-swipe bar cue ONLY when 2nd app is linked (name stays hidden!)
+            if (hasDualApp) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(width = if (pullRatio > 0.3f) 20.dp else 14.dp, height = 2.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(amberDot.copy(alpha = 0.45f + pullRatio * 0.55f))
+                )
+            }
+        }
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { translationY = smoothDragY * 0.4f }
             .clip(shape)
             .background(colors.darkCard)
-            .border(1.dp, colors.border, shape)
+            .border(1.dp, if (hasDualApp && dragDownPx > swipeThresholdPx * 0.5f) Color(0xFFFACC15) else colors.border, shape)
+            .then(swipeModifier)
             .combinedClickable(
-                onClick = { launchTarget() },
+                onClick = { launchPrimary() },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPress()
@@ -5168,12 +5379,22 @@ private fun WebShortcutCard(
                     fontFamily = FontFamily.Monospace
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                contentDescription = "열기",
-                tint = colors.darkCardFg.copy(alpha = 0.72f),
-                modifier = Modifier.size(15.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hasDualApp) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFACC15))
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "열기",
+                    tint = colors.darkCardFg.copy(alpha = 0.72f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))

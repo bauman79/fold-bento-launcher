@@ -294,9 +294,11 @@ data class DashboardBlock(
     val metricTarget: Int = 100,
     val metricStep: Int = 10,
     val metricUnit: String = "",
-    // WEB_SHORTCUT
+    // WEB_SHORTCUT (supports 1/4-width Bauman Matrix Dual-App Key!)
     val shortcutUrl: String = "",
     val shortcutPackage: String = "",
+    val shortcutSwipePackage: String = "",
+    val shortcutMatrixTextMode: Boolean = false,
     // PHOTO_GALLERY
     val photoMode: PhotoMode = PhotoMode.PICKED,
     val pickedImagePaths: List<String> = emptyList(),
@@ -306,7 +308,14 @@ data class DashboardBlock(
     val widgetLabel: String = "",
     val widgetAulumuFrame: Boolean = true,
     val widgetMonochrome: Boolean = false
-)
+) {
+    /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
+    fun gridUnits(): Int = when (widthSpan) {
+        0 -> 1
+        1 -> 2
+        else -> 4
+    }
+}
 
 @Serializable
 data class TodoItem(
@@ -345,6 +354,7 @@ data class LauncherState(
     val themePreset: ThemePreset = ThemePreset.FOREST,
     val darkMode: DarkModeOption = DarkModeOption.SYSTEM,
     val globalAppBoxStyle: AppBoxStyle = AppBoxStyle.SQUARE,
+    val dockSwipeMode: Boolean = false,
     val cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.SOLID,
     val cardSpacingMode: CardSpacingMode = CardSpacingMode.NORMAL,
     val wallpaperPath: String = "",
