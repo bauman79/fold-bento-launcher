@@ -273,6 +273,11 @@ interface LocalLlmRunner {
  * Official Google MediaPipe Tasks GenAI (`LlmInference`) wrapper for Gemma 3n `.task` / `.litertlm` files.
  */
 class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
+    companion object {
+        const val MAX_TOTAL_TOKENS = 1024
+        const val SAFE_MAX_PROMPT_CHARS = 480
+    }
+
     private val lock = Any()
     private var inference: LlmInference? = null
     private var loadedPath: String = ""
@@ -287,7 +292,7 @@ class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
         return runCatching {
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modelPath)
-                .setMaxTokens(512)
+                .setMaxTokens(MAX_TOTAL_TOKENS)
                 .build()
             inference = LlmInference.createFromOptions(context, options)
             loadedPath = modelPath
@@ -296,8 +301,9 @@ class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
 
     override fun generateResponse(prompt: String): Result<String> = synchronized(lock) {
         val engine = inference ?: return Result.failure(IllegalStateException("로컬 모델이 로드되지 않았습니다."))
+        val safePrompt = clampPromptForLocalLlm(prompt, SAFE_MAX_PROMPT_CHARS)
         return runCatching {
-            engine.generateResponse(prompt).trim()
+            engine.generateResponse(safePrompt).trim()
         }
     }
 
@@ -312,6 +318,58 @@ class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
     }
 }
 
+internal fun clampPromptForLocalLlm(prompt: String, maxChars: Int = MediaPipeGemmaInference.SAFE_MAX_PROMPT_CHARS): String {
+    val clean = prompt.trim()
+    if (clean.length <= maxChars) return clean
+    // Keep the tail (user utterance + response cue) intact while trimming middle reference context!
+    val tailKeep = (maxChars / 2).coerceAtLeast(120)
+    val headKeep = (maxChars - tailKeep - 6).coerceAtLeast(60)
+    return clean.take(headKeep) + "\n...\n" + clean.takeLast(tailKeep)
+}
+
+internal fun formatCompactWeatherSummaryKr(payloadJson: String, dayHint: String?): String {
+    val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return ""
+    if (obj.optString("status") != "ok") {
+        return obj.optString("message", "").ifBlank { "날씨 정보를 불러오지 못했습니다." }
+    }
+    val region = obj.optString("region", "현재 지역")
+    val dayLabel = when (dayHint) {
+        "tomorrow" -> "내일"
+        "day_after_tomorrow" -> "모레"
+        else -> "오늘"
+    }
+    val cur = obj.optJSONObject("current_observation")
+    val curTemp = cur?.optInt("temp_c")
+    val curCond = cur?.optString("condition", "").orEmpty()
+    val minC = if (obj.has("daily_min_c")) obj.optInt("daily_min_c") else null
+    val maxC = if (obj.has("daily_max_c")) obj.optInt("daily_max_c") else null
+    val maxProb = if (obj.has("max_precip_prob_pct")) obj.optInt("max_precip_prob_pct") else null
+    val umbrella = obj.optBoolean("umbrella_recommended", false)
+
+    val hourly = obj.optJSONArray("hourly_forecast")
+    val sampleCond = hourly?.optJSONObject(0)?.optString("condition", "").orEmpty().ifBlank { curCond }
+
+    return buildString {
+        append("${region} ${dayLabel} 날씨는 ")
+        if (dayLabel == "오늘" && curTemp != null && curCond.isNotBlank()) {
+            append("현재 ${curTemp}도 ${curCond}")
+            if (minC != null && maxC != null) append(", 최저 ${minC}도에서 최고 ${maxC}도")
+        } else if (minC != null && maxC != null) {
+            append("최저 ${minC}도, 최고 ${maxC}도")
+            if (sampleCond.isNotBlank()) append("이며 ${sampleCond}")
+        } else if (curTemp != null) {
+            append("${curTemp}도 ${curCond}")
+        }
+        append("입니다. ")
+        if (umbrella) {
+            if (maxProb != null) append("강수확률 최대 ${maxProb}%로 우산을 챙기시는 게 좋겠습니다.")
+            else append("비나 눈 소식이 있어 우산을 챙기시는 게 좋겠습니다.")
+        } else {
+            append("큰 비 소식은 없어 우산은 필요 없을 것 같습니다.")
+        }
+    }.trim()
+}
+
 /**
  * Fast, deterministic Korean intent router for Local Gemma 3n mode so launcher/device controls,
  * calendar, weather, and free web search work reliably even with compact 2B/4B on-device models.
@@ -319,7 +377,7 @@ class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
 sealed class LocalRoutedIntent {
     data class DeviceControl(val argsJson: String) : LocalRoutedIntent()
     data class ScheduleQuery(val day: String) : LocalRoutedIntent()
-    data class WeatherQuery(val region: String?) : LocalRoutedIntent()
+    data class WeatherQuery(val region: String?, val day: String = "today") : LocalRoutedIntent()
     data class NearbyPlaces(val query: String) : LocalRoutedIntent()
     data class OnlineSearch(val query: String) : LocalRoutedIntent()
     data object GeneralChat : LocalRoutedIntent()
@@ -440,9 +498,14 @@ object LocalIntentRouter {
             return LocalRoutedIntent.ScheduleQuery(day)
         }
 
-        // 9. Weather (Open-Meteo, 0 cost)
+        // 9. Weather (Open-Meteo, 0 cost — preserves today/tomorrow/day_after_tomorrow!)
         if (u.contains("날씨") || u.contains("기온") || u.contains("비 와") || u.contains("비와") || u.contains("미세먼지")) {
-            return LocalRoutedIntent.WeatherQuery(null)
+            val day = when {
+                u.contains("내일") -> "tomorrow"
+                u.contains("모레") -> "day_after_tomorrow"
+                else -> "today"
+            }
+            return LocalRoutedIntent.WeatherQuery(region = null, day = day)
         }
 
         // 10. Nearby places / restaurants

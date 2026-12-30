@@ -97,4 +97,21 @@ class V370LocalGemmaTest {
         assertEquals("gemma-3n-E2B-it-int4.task", s.activeModel())
         assertEquals("기기 한국어 TTS", s.activeVoice())
     }
+
+    @Test
+    fun localWeatherAndPromptClamp_preventsTokenOverflowAndHandlesTomorrow() {
+        val w = LocalIntentRouter.route("내일 날씨 어때?")
+        assertTrue(w is LocalRoutedIntent.WeatherQuery)
+        assertEquals("tomorrow", (w as LocalRoutedIntent.WeatherQuery).day)
+
+        val fakeWeatherJson = """{"status":"ok","region":"서울","daily_min_c":-2,"daily_max_c":6,"umbrella_recommended":false,"hourly_forecast":[{"condition":"맑음"}]}"""
+        val summary = com.personal.foldbento.voice.formatCompactWeatherSummaryKr(fakeWeatherJson, "tomorrow")
+        assertTrue(summary.contains("서울 내일 날씨"))
+        assertTrue(summary.contains("-2도"))
+        assertTrue(summary.contains("6도"))
+
+        val hugePrompt = "가".repeat(2000)
+        val clamped = com.personal.foldbento.voice.clampPromptForLocalLlm(hugePrompt, 480)
+        assertTrue(clamped.length <= 480)
+    }
 }

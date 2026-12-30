@@ -22,8 +22,8 @@ android {
         applicationId = "com.personal.foldbento"
         minSdk = 29
         targetSdk = 35
-        versionCode = 33
-        versionName = "3.7.0"
+        versionCode = 34
+        versionName = "3.7.1"
 
         vectorDrawables {
             useSupportLibrary = true

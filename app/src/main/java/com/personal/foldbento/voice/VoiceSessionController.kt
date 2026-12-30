@@ -950,10 +950,17 @@ class VoiceSessionController(
                         sessionState = VoiceSessionState.WEATHER_CHECKING,
                         subtitleText = "날씨 확인 중..."
                     )
-                    val wRes = weatherEngine?.executeToolCall(WeatherQueryArgs(location = routed.region), settings)
+                    val wRes = runCatching {
+                        weatherEngine?.executeToolCall(
+                            WeatherQueryArgs(location = routed.region, day = routed.day),
+                            settings
+                        )
+                    }.getOrNull()
                     if (wRes != null) {
                         grounding = wRes.grounding
-                        contextHint = "실시간 Open-Meteo 날씨 예보 JSON: ${wRes.payloadJson}"
+                        directReply = formatCompactWeatherSummaryKr(wRes.payloadJson, routed.day)
+                    } else {
+                        directReply = "지금 날씨 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
                     }
                 }
                 is LocalRoutedIntent.NearbyPlaces -> {
@@ -963,20 +970,22 @@ class VoiceSessionController(
                     )
                     val geminiKey = if (settings.localUseGeminiSearchAssist) keyStore.getKey(VoiceProvider.GEMINI_LIVE).orEmpty() else ""
                     if (settings.localUseGeminiSearchAssist && geminiKey.isNotBlank() && nearbyPlaceEngine != null) {
-                        val pRes = nearbyPlaceEngine.executeToolCall(
-                            JSONObject().put("query", routed.query).toString(),
-                            VoiceProvider.GEMINI_LIVE,
-                            geminiKey,
-                            settings
-                        )
-                        if (pRes.popup != null) {
+                        val pRes = runCatching {
+                            nearbyPlaceEngine.executeToolCall(
+                                JSONObject().put("query", routed.query).toString(),
+                                VoiceProvider.GEMINI_LIVE,
+                                geminiKey,
+                                settings
+                            )
+                        }.getOrNull()
+                        if (pRes?.popup != null) {
                             _uiState.value = _uiState.value.copy(nearbyPlacesPopup = pRes.popup)
                             directReply = "${pRes.popup.regionName} 주변 추천 ${pRes.popup.items.size}곳을 홈 화면 팝업에 띄웠습니다."
                         }
                     } else {
-                        val freeRes = FreeOnlineWebSearch.search(routed.query)
-                        grounding = freeRes.grounding
-                        contextHint = if (freeRes.summaryText.isNotBlank()) "무료 웹 검색 결과: ${freeRes.summaryText}" else ""
+                        val freeRes = runCatching { FreeOnlineWebSearch.search(routed.query) }.getOrNull()
+                        grounding = freeRes?.grounding
+                        contextHint = freeRes?.summaryText?.take(220).orEmpty()
                     }
                 }
                 is LocalRoutedIntent.OnlineSearch -> {
@@ -984,9 +993,9 @@ class VoiceSessionController(
                         sessionState = VoiceSessionState.SEARCHING,
                         subtitleText = "무료 온라인 검색 중..."
                     )
-                    val freeRes = FreeOnlineWebSearch.search(routed.query)
-                    grounding = freeRes.grounding
-                    contextHint = if (freeRes.summaryText.isNotBlank()) "무료 온라인 검색 근거: ${freeRes.summaryText}" else ""
+                    val freeRes = runCatching { FreeOnlineWebSearch.search(routed.query) }.getOrNull()
+                    grounding = freeRes?.grounding
+                    contextHint = freeRes?.summaryText?.take(220).orEmpty()
                 }
                 LocalRoutedIntent.GeneralChat -> Unit
             }
@@ -1000,19 +1009,18 @@ class VoiceSessionController(
                 directReply
             } else {
                 val memBlock = if (settings.conversationMemoryEnabled && memoryStore != null) {
-                    memoryStore.buildPromptContext(nowMillisProvider(), maxEntries = 6)
+                    memoryStore.buildPromptContext(nowMillisProvider(), maxEntries = 3).take(140)
                 } else ""
                 val prompt = buildString {
-                    append("당신은 사용자의 스마트폰 홈 화면에 사는 귀여운 동반자 '")
-                    append(localCharacterName)
-                    append("'입니다. 한국어 존댓말로 1~2문장 이내로 아주 간결하고 친절하게 답하세요.\n")
+                    append("당신은 홈 화면 동반자 '").append(localCharacterName)
+                    append("'입니다. 한국어 존댓말로 1~2문장 이내로 간결하게 답하세요.\n")
                     if (memBlock.isNotBlank()) {
-                        append("[최근 기억]\n").append(memBlock).append("\n")
+                        append("[기억]\n").append(memBlock).append("\n")
                     }
                     if (contextHint.isNotBlank()) {
-                        append("[참고 자료]\n").append(contextHint).append("\n")
+                        append("[참고]\n").append(contextHint.take(220)).append("\n")
                     }
-                    append("사용자: ").append(clean).append("\n")
+                    append("사용자: ").append(clean.take(120)).append("\n")
                     append("동반자: ")
                 }
                 localLlmRunner?.generateResponse(prompt)?.getOrElse {
