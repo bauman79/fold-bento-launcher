@@ -316,8 +316,9 @@ class WeatherQueryEngine(
             }
             !explicitLoc.isNullOrBlank() -> explicitLoc
             !lastRegion.isNullOrBlank() -> lastRegion!!
+            dataSource.hasCoarseLocationPermission() -> dataSource.resolveCurrentCoarseCityName()
+                ?: defaultRegion.ifBlank { "서울" }
             defaultRegion.isNotBlank() -> defaultRegion
-            dataSource.hasCoarseLocationPermission() -> dataSource.resolveCurrentCoarseCityName() ?: "서울"
             else -> {
                 return WeatherToolResult(
                     status = "region_required",

@@ -147,4 +147,22 @@ class V370LocalGemmaTest {
         assertTrue(summary.contains("오늘 주요 뉴스입니다."))
         assertTrue(summary.contains("연합뉴스"))
     }
+
+    @Test
+    fun localIntentRouter_extractsSpokenWeatherLocationOrUsesCurrentGps() {
+        val busan = LocalIntentRouter.route("부산 내일 날씨 어때?") as LocalRoutedIntent.WeatherQuery
+        assertEquals("부산", busan.region)
+        assertEquals("tomorrow", busan.day)
+
+        val jeju = LocalIntentRouter.route("제주도 모레 비 와?") as LocalRoutedIntent.WeatherQuery
+        assertEquals("제주도", jeju.region)
+        assertEquals("day_after_tomorrow", jeju.day)
+
+        val here = LocalIntentRouter.route("여기 오늘 날씨 알려줘") as LocalRoutedIntent.WeatherQuery
+        assertEquals("current", here.region)
+
+        val implicit = LocalIntentRouter.route("내일 날씨 어때?") as LocalRoutedIntent.WeatherQuery
+        assertEquals(null, implicit.region)
+        assertEquals("tomorrow", implicit.day)
+    }
 }

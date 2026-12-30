@@ -660,14 +660,15 @@ object LocalIntentRouter {
             return LocalRoutedIntent.ScheduleQuery(day)
         }
 
-        // 9. Weather (Open-Meteo, 0 cost — preserves today/tomorrow/day_after_tomorrow!)
+        // 9. Weather (Open-Meteo, 0 cost — extracts spoken city OR falls back to current GPS location!)
         if (u.contains("날씨") || u.contains("기온") || u.contains("비 와") || u.contains("비와") || u.contains("미세먼지")) {
             val day = when {
                 u.contains("내일") -> "tomorrow"
                 u.contains("모레") -> "day_after_tomorrow"
                 else -> "today"
             }
-            return LocalRoutedIntent.WeatherQuery(region = null, day = day)
+            val extractedRegion = extractWeatherLocation(u)
+            return LocalRoutedIntent.WeatherQuery(region = extractedRegion, day = day)
         }
 
         // 10. Nearby places / restaurants
@@ -682,6 +683,28 @@ object LocalIntentRouter {
         }
 
         return LocalRoutedIntent.GeneralChat
+    }
+
+    internal fun extractWeatherLocation(utterance: String): String? {
+        val u = utterance.trim()
+        if (u.contains("여기") || u.contains("현재 위치") || u.contains("내 위치") || u.contains("우리 동네") || u.contains("우리동네")) {
+            return "current"
+        }
+        val stripped = u
+            .replace(
+                Regex("오늘|내일|모레|지금|현재|이번\\s*주|주말|아침|오전|오후|저녁|밤|날씨|기온|온도|미세먼지|비\\s*와|비\\s*오|눈\\s*와|눈\\s*오|우산|챙겨야|어때요|어때|어떨까|어떻게|알려줘요|알려줘|알려\\s*줘|말해줘|보여줘|좀|해줘|인가요|일까|야|요|\\?|!|\\."),
+                " "
+            )
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (stripped.isBlank()) return null
+        val token = stripped
+            .split(" ")
+            .firstOrNull { it.length >= 2 }
+            ?.replace(Regex("(에서|에는|에도|의|은|는|이|가|쪽)$"), "")
+            ?.trim()
+            .orEmpty()
+        return token.takeIf { it.length in 2..16 }
     }
 }
 
