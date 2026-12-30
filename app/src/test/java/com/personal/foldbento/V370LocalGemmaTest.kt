@@ -114,4 +114,12 @@ class V370LocalGemmaTest {
         val clamped = com.personal.foldbento.voice.clampPromptForLocalLlm(hugePrompt, 480)
         assertTrue(clamped.length <= 480)
     }
+
+    @Test
+    fun localSttRetryPolicy_retriesBusyAndEarlyNoMatchThenStopsAtTimeout() {
+        assertEquals(450L, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(8, 0, 200L, 15_000L))
+        assertEquals(350L, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(7, 0, 3_000L, 15_000L))
+        assertEquals(null, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(7, 0, 14_500L, 15_000L))
+        assertEquals(null, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(7, 3, 2_000L, 15_000L))
+    }
 }

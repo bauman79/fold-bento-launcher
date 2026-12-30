@@ -854,7 +854,11 @@ class VoiceSessionController(
         return true
     }
 
-    private fun listenNextLocalTurn(sessionId: Long) {
+    private fun listenNextLocalTurn(
+        sessionId: Long,
+        retryCount: Int = 0,
+        listenStartMs: Long = nowMillisProvider()
+    ) {
         if (sessionId != sessionSeq.get()) return
         val sr = localSpeechRecognizer
         if (sr == null) {
@@ -888,10 +892,21 @@ class VoiceSessionController(
                 idleTimeoutJob?.cancel()
                 handleLocalUtterance(sessionId, utterance)
             },
-            onError = { _ ->
+            onError = { errCode ->
                 if (sessionId != sessionSeq.get()) return@startListening
-                // On silence/no-match, softly close session so mic never loops endlessly
-                stopSession("local_stt_idle")
+                val elapsedMs = (nowMillisProvider() - listenStartMs).coerceAtLeast(0L)
+                val maxWaitMs = (activeSettings.idleTimeoutSec.coerceIn(5, 120)) * 1000L
+                val retryDelayMs = computeLocalSttRetryDelayMs(errCode, retryCount, elapsedMs, maxWaitMs)
+                if (retryDelayMs != null) {
+                    scope.launch {
+                        delay(retryDelayMs)
+                        if (sessionId == sessionSeq.get() && _uiState.value.sessionState == VoiceSessionState.LISTENING) {
+                            listenNextLocalTurn(sessionId, retryCount + 1, listenStartMs)
+                        }
+                    }
+                } else {
+                    stopSession("local_stt_idle")
+                }
             }
         )
     }
@@ -1047,8 +1062,35 @@ class VoiceSessionController(
         )
         audioEngine.speakLocalKorean(replyText) {
             if (sessionId == sessionSeq.get()) {
-                listenNextLocalTurn(sessionId)
+                // Brief 350ms cooldown so Samsung/Android TTS audio channel settles before mic opens!
+                scope.launch {
+                    delay(350L)
+                    if (sessionId == sessionSeq.get()) {
+                        listenNextLocalTurn(sessionId, retryCount = 0, listenStartMs = nowMillisProvider())
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * Decides whether a transient Android SpeechRecognizer error (BUSY=8, CLIENT=5, NO_MATCH=7, SPEECH_TIMEOUT=6)
+ * should smoothly retry listening instead of prematurely terminating the local voice conversation.
+ */
+internal fun computeLocalSttRetryDelayMs(
+    errorCode: Int,
+    retryCount: Int,
+    elapsedMs: Long,
+    idleTimeoutMs: Long
+): Long? {
+    // ERROR_RECOGNIZER_BUSY (8) or ERROR_CLIENT (5): audio focus/TTS tail still settling -> retry up to 3x
+    if ((errorCode == 8 || errorCode == 5) && retryCount < 3) {
+        return 450L
+    }
+    // ERROR_NO_MATCH (7) or ERROR_SPEECH_TIMEOUT (6): keep waiting until configured idleTimeoutMs
+    if ((errorCode == 7 || errorCode == 6) && retryCount < 3 && elapsedMs < (idleTimeoutMs - 1500L)) {
+        return 350L
+    }
+    return null
 }
