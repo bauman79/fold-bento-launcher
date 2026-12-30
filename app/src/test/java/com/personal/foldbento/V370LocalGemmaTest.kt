@@ -122,4 +122,29 @@ class V370LocalGemmaTest {
         assertEquals(null, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(7, 0, 14_500L, 15_000L))
         assertEquals(null, com.personal.foldbento.voice.computeLocalSttRetryDelayMs(7, 3, 2_000L, 15_000L))
     }
+
+    @Test
+    fun googleNewsRssParser_extractsKoreanHeadlinesAndFormatsSummary() {
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>한국 AI 반도체 수출 사상 최대 - 연합뉴스</title>
+                <link>https://news.google.com/rss/articles/1</link>
+                <source url="https://yna.co.kr">연합뉴스</source>
+              </item>
+              <item>
+                <title><![CDATA[서울 겨울철 대중교통 증편 안내 - 한겨레]]></title>
+                <link>https://news.google.com/rss/articles/2</link>
+                <source url="https://hani.co.kr">한겨레</source>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = FreeOnlineWebSearch.parseGoogleNewsRssXml(sampleXml)
+        assertEquals(2, parsed.size)
+        assertEquals("한국 AI 반도체 수출 사상 최대", parsed[0].title)
+        assertEquals("연합뉴스", parsed[0].subtitle)
+        val summary = FreeOnlineWebSearch.formatCompactNewsSummaryKr(parsed, "")
+        assertTrue(summary.contains("오늘 주요 뉴스입니다."))
+        assertTrue(summary.contains("연합뉴스"))
+    }
 }

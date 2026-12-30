@@ -1004,13 +1004,40 @@ class VoiceSessionController(
                     }
                 }
                 is LocalRoutedIntent.OnlineSearch -> {
+                    val isNewsQuery = clean.contains("뉴스") || clean.contains("기사") || clean.contains("속보")
                     _uiState.value = _uiState.value.copy(
                         sessionState = VoiceSessionState.SEARCHING,
-                        subtitleText = "무료 온라인 검색 중..."
+                        subtitleText = if (isNewsQuery) "최신 뉴스 확인 중..." else "온라인 검색 중..."
                     )
-                    val freeRes = runCatching { FreeOnlineWebSearch.search(routed.query) }.getOrNull()
-                    grounding = freeRes?.grounding
-                    contextHint = freeRes?.summaryText?.take(220).orEmpty()
+                    val geminiKey = if (settings.localUseGeminiSearchAssist) keyStore.getKey(VoiceProvider.GEMINI_LIVE).orEmpty() else ""
+                    if (settings.localUseGeminiSearchAssist && geminiKey.isNotBlank()) {
+                        val gRes = runCatching { GeminiTextSearchAssist.search(geminiKey, clean) }.getOrNull()
+                        if (gRes != null && gRes.status == "ok" && gRes.summaryText.isNotBlank()) {
+                            grounding = gRes.grounding
+                            directReply = gRes.summaryText
+                        }
+                    }
+                    if (directReply.isNullOrBlank()) {
+                        if (isNewsQuery) {
+                            val newsRes = runCatching { FreeOnlineWebSearch.searchNews(routed.query) }.getOrNull()
+                            grounding = newsRes?.grounding
+                            directReply = newsRes?.summaryText?.takeIf { it.isNotBlank() }
+                                ?: "지금 최신 뉴스를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
+                        } else {
+                            val freeRes = runCatching { FreeOnlineWebSearch.search(routed.query) }.getOrNull()
+                            if (freeRes != null && freeRes.summaryText.isNotBlank()) {
+                                grounding = freeRes.grounding
+                                contextHint = freeRes.summaryText.take(220)
+                            } else {
+                                // Fallback to free Google News RSS if Wikipedia/DDG had no entry
+                                val newsFallback = runCatching { FreeOnlineWebSearch.searchNews(routed.query) }.getOrNull()
+                                if (newsFallback != null && newsFallback.summaryText.isNotBlank()) {
+                                    grounding = newsFallback.grounding
+                                    directReply = newsFallback.summaryText
+                                }
+                            }
+                        }
+                    }
                 }
                 LocalRoutedIntent.GeneralChat -> Unit
             }

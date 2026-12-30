@@ -258,6 +258,168 @@ object FreeOnlineWebSearch {
         val source = if (url.startsWith("http")) VoiceCitationSource(title = "위키백과 · $title", url = url) else null
         return extract.take(450) to source
     }
+
+    /**
+     * Free, zero-API-key Google News Korea RSS fetcher for live today's headlines & topic news.
+     */
+    fun searchNews(topicQuery: String = ""): WebSearchResult {
+        val cleanTopic = topicQuery
+            .replace(Regex("오늘|주요|최신|뉴스|기사|속보|알려줘|찾아줘|검색해줘|검색"), "")
+            .trim()
+            .take(60)
+        val url = if (cleanTopic.isBlank()) {
+            "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko"
+        } else {
+            val encoded = URLEncoder.encode(cleanTopic, "UTF-8")
+            "https://news.google.com/rss/search?q=$encoded&hl=ko&gl=KR&ceid=KR:ko"
+        }
+        val xml = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "FoldBentoLauncher/3.7")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+
+        val items = parseGoogleNewsRssXml(xml)
+        if (items.isEmpty()) {
+            return WebSearchResult("no_results", "")
+        }
+        val ts = DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.of("Asia/Seoul")).format(Instant.now())
+        val label = if (cleanTopic.isBlank()) "오늘 주요 뉴스 (Google News)" else "'$cleanTopic' 최신 뉴스"
+        val grounding = VoiceGroundingInfo(
+            headerLabel = label,
+            timestampLabel = "조회 시각: $ts KST",
+            searchQueries = listOf(cleanTopic.ifBlank { "오늘 주요 뉴스" }),
+            sources = items.take(5)
+        )
+        return WebSearchResult(
+            status = "ok",
+            summaryText = formatCompactNewsSummaryKr(items, cleanTopic),
+            grounding = grounding
+        )
+    }
+
+    internal fun parseGoogleNewsRssXml(xml: String): List<VoiceCitationSource> {
+        if (xml.isBlank()) return emptyList()
+        val itemRegex = Regex("<item>(.*?)</item>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val titleRegex = Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val linkRegex = Regex("<link>(.*?)</link>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        val sourceRegex = Regex("<source[^>]*>(.*?)</source>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        val out = mutableListOf<VoiceCitationSource>()
+        for (match in itemRegex.findAll(xml)) {
+            val block = match.groupValues[1]
+            val rawTitle = decodeXmlEntities(titleRegex.find(block)?.groupValues?.get(1)?.trim().orEmpty())
+            val rawLink = decodeXmlEntities(linkRegex.find(block)?.groupValues?.get(1)?.trim().orEmpty())
+            val rawSource = decodeXmlEntities(sourceRegex.find(block)?.groupValues?.get(1)?.trim().orEmpty())
+            if (rawTitle.isBlank()) continue
+            val cleanTitle = if (rawSource.isNotBlank() && rawTitle.endsWith(" - $rawSource")) {
+                rawTitle.removeSuffix(" - $rawSource").trim()
+            } else rawTitle
+            out.add(
+                VoiceCitationSource(
+                    title = cleanTitle.take(80),
+                    url = rawLink,
+                    subtitle = rawSource.take(24)
+                )
+            )
+            if (out.size >= 5) break
+        }
+        return out
+    }
+
+    internal fun formatCompactNewsSummaryKr(items: List<VoiceCitationSource>, topic: String): String {
+        if (items.isEmpty()) return "최신 뉴스를 찾지 못했습니다."
+        val header = if (topic.isBlank()) "오늘 주요 뉴스입니다." else "${topic} 관련 최신 뉴스입니다."
+        val lines = items.take(3).mapIndexed { idx, src ->
+            val press = if (src.subtitle.isNotBlank()) "(${src.subtitle})" else ""
+            "${idx + 1}. ${src.title}$press"
+        }
+        return "$header ${lines.joinToString(" ")}"
+    }
+
+    private fun decodeXmlEntities(s: String): String = s
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
+/**
+ * Optional low-cost Gemini text Google Search assist (ONLY invoked when user explicitly enables
+ * `localUseGeminiSearchAssist` AND has a Gemini API key saved).
+ */
+object GeminiTextSearchAssist {
+    private val jsonMedia = okhttp3.MediaType.Companion.run { "application/json; charset=utf-8".toMediaType() }
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun search(apiKey: String, query: String): WebSearchResult {
+        val key = apiKey.trim()
+        val clean = query.trim().take(160)
+        if (key.isBlank() || clean.isBlank()) return WebSearchResult("unavailable", "")
+
+        val prompt = "한국어 존댓말로 최신 정보를 2~3문장 이내로 핵심만 간결히 요약해 주세요. URL은 본문에 쓰지 마세요. 질문: $clean"
+        val bodyObj = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                )
+            )
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+
+        val req = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+            .post(okhttp3.RequestBody.Companion.run { bodyObj.toString().toRequestBody(jsonMedia) })
+            .build()
+
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return WebSearchResult("http_${resp.code}", "")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val cand = root.optJSONArray("candidates")?.optJSONObject(0) ?: return WebSearchResult("empty", "")
+                val parts = cand.optJSONObject("content")?.optJSONArray("parts")
+                val text = buildString {
+                    if (parts != null) {
+                        for (i in 0 until parts.length()) {
+                            append(parts.optJSONObject(i)?.optString("text", "").orEmpty())
+                        }
+                    }
+                }.trim()
+                val sources = mutableListOf<VoiceCitationSource>()
+                val chunks = cand.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
+                if (chunks != null) {
+                    for (i in 0 until chunks.length()) {
+                        val web = chunks.optJSONObject(i)?.optJSONObject("web") ?: continue
+                        val u = web.optString("uri", "").trim()
+                        val t = web.optString("title", "").trim().ifBlank { u }
+                        if (u.startsWith("http")) sources.add(VoiceCitationSource(title = t.take(64), url = u))
+                    }
+                }
+                val ts = DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.of("Asia/Seoul")).format(Instant.now())
+                val grounding = VoiceGroundingInfo(
+                    headerLabel = "Gemini Google 검색 근거",
+                    timestampLabel = "조회 시각: $ts KST",
+                    searchQueries = listOf(clean),
+                    sources = sources.distinctBy { it.url }.take(5)
+                )
+                WebSearchResult("ok", text.take(450), grounding)
+            }
+        }.getOrElse { WebSearchResult("network_error", "") }
+    }
 }
 
 /**
@@ -513,8 +675,8 @@ object LocalIntentRouter {
             return LocalRoutedIntent.NearbyPlaces(u)
         }
 
-        // 11. Free online web search triggers
-        if (u.contains("검색") || u.contains("찾아줘") || u.contains("알려줘") || u.contains("누구") || u.contains("뭐야") || u.contains("무엇") || u.contains("뜻이") || u.contains("뉴스") || low.contains("search")) {
+        // 11. Free online web search & news triggers
+        if (u.contains("검색") || u.contains("찾아줘") || u.contains("알려줘") || u.contains("누구") || u.contains("뭐야") || u.contains("무엇") || u.contains("뜻이") || u.contains("뉴스") || u.contains("기사") || u.contains("속보") || low.contains("search")) {
             val q = u.replace(Regex("검색해줘|검색해|찾아줘|알려줘|가 뭐야|이 뭐야|뭐야\\??"), "").trim().ifBlank { u }
             return LocalRoutedIntent.OnlineSearch(q)
         }

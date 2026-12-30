@@ -393,8 +393,8 @@ fun VoiceSettingsBottomSheet(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("주변 맛집만 Gemini API 보조 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("끄면 API 호출 0회 (완전 무료)", color = colors.muted, fontSize = 10.sp)
+                                            Text("맛집 · 최신 뉴스/웹검색만 Gemini 보조 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("끄면 무료 Google 뉴스·위키·날씨로만 동작 (API 0원)", color = colors.muted, fontSize = 10.sp)
                                         }
                                         Switch(
                                             checked = settings.localUseGeminiSearchAssist,
