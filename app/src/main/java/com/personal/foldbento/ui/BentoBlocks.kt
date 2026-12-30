@@ -147,6 +147,7 @@ import com.personal.foldbento.model.WeatherDisplayStyle
 import com.personal.foldbento.theme.LocalBentoColors
 import com.personal.foldbento.widget.WidgetHostManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -4371,6 +4372,76 @@ private fun PhotoGalleryCard(
     }
 }
 
+internal fun formatChronoCountdown(totalSec: Int): String {
+    val safe = totalSec.coerceAtLeast(0)
+    val h = safe / 3600
+    val m = (safe % 3600) / 60
+    val s = safe % 60
+    return if (h > 0) {
+        "%d:%02d:%02d".format(h, m, s)
+    } else {
+        "%02d:%02d".format(m, s)
+    }
+}
+
+internal fun formatStopwatchTenths(tenths: Long): String {
+    val safe = tenths.coerceAtLeast(0L)
+    val totalSec = safe / 10L
+    val d = safe % 10L
+    val m = (totalSec / 60L) % 60L
+    val s = totalSec % 60L
+    val h = totalSec / 3600L
+    return if (h > 0L) "%d:%02d:%02d.%d".format(h, m, s, d) else "%02d:%02d.%d".format(m, s, d)
+}
+
+private class ChronoAlertPlayer(private val context: android.content.Context) {
+    private var ringtone: android.media.Ringtone? = null
+    private var toneGen: android.media.ToneGenerator? = null
+
+    fun startAlert() {
+        stopAlert()
+        val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+        val played = runCatching {
+            val r = android.media.RingtoneManager.getRingtone(context, uri)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                r?.isLooping = true
+            }
+            r?.play()
+            ringtone = r
+            r != null
+        }.getOrDefault(false)
+
+        if (!played) {
+            runCatching {
+                val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 90)
+                tg.startTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1800)
+                toneGen = tg
+            }
+        }
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(android.os.VibratorManager::class.java)
+                vm?.defaultVibrator?.vibrate(
+                    android.os.VibrationEffect.createOneShot(600L, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                v?.vibrate(android.os.VibrationEffect.createOneShot(600L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        }
+    }
+
+    fun stopAlert() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+        runCatching { toneGen?.stopTone(); toneGen?.release() }
+        toneGen = null
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FocusTimerCard(
@@ -4379,48 +4450,104 @@ private fun FocusTimerCard(
     modifier: Modifier = Modifier,
     onLongPress: () -> Unit
 ) {
+    val context = LocalContext.current
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val shape = aulumuCardShape(colors.isMatrix, chamfer = true, radiusDp = colors.cardRadius)
-    val totalSec = (block.focusDurationMinutes.coerceIn(1, 180)) * 60
-    var remainingSec by remember(block.id, totalSec) { mutableIntStateOf(totalSec) }
-    var running by remember(block.id) { mutableStateOf(false) }
 
-    LaunchedEffect(running) {
-        while (running && remainingSec > 0) {
+    val alertPlayer = remember(context) { ChronoAlertPlayer(context.applicationContext) }
+    androidx.compose.runtime.DisposableEffect(alertPlayer) {
+        onDispose { alertPlayer.stopAlert() }
+    }
+    var ringingLabel by remember(block.id) { mutableStateOf<String?>(null) }
+
+    fun triggerAlert(label: String) {
+        ringingLabel = label
+        alertPlayer.startAlert()
+    }
+
+    fun silenceAlert() {
+        ringingLabel = null
+        alertPlayer.stopAlert()
+    }
+
+    // ===== PAGE 0: TIMER STATE (Inline editable duration!) =====
+    var timerTotalSec by remember(block.id, block.focusDurationMinutes) {
+        mutableIntStateOf((block.focusDurationMinutes.coerceIn(1, 180)) * 60)
+    }
+    var timerRemainingSec by remember(block.id, block.focusDurationMinutes) {
+        mutableIntStateOf((block.focusDurationMinutes.coerceIn(1, 180)) * 60)
+    }
+    var timerRunning by remember(block.id) { mutableStateOf(false) }
+
+    LaunchedEffect(timerRunning) {
+        while (timerRunning && timerRemainingSec > 0) {
             delay(1000L)
-            remainingSec -= 1
+            timerRemainingSec -= 1
         }
-        if (remainingSec == 0) running = false
+        if (timerRunning && timerRemainingSec == 0) {
+            timerRunning = false
+            triggerAlert("타이머 완료")
+        }
     }
 
-    if (block.focusTimerStyle == FocusTimerStyle.ARC_RING) {
-        FocusArcRingCard(
-            block = block,
-            remainingSec = remainingSec,
-            totalSec = totalSec,
-            running = running,
-            isHalfWidth = isHalfWidth,
-            modifier = modifier,
-            onToggleRun = {
-                if (remainingSec == 0) remainingSec = totalSec
-                running = !running
-            },
-            onReset = { running = false; remainingSec = totalSec },
-            onLongPress = onLongPress
-        )
-        return
+    // ===== PAGE 1: ALARM STATE (Inline editable HH:MM + ON/OFF + system register!) =====
+    var alarmHour by remember(block.id) {
+        val next = java.time.LocalTime.now().plusMinutes(10)
+        mutableIntStateOf(next.hour)
+    }
+    var alarmMinute by remember(block.id) {
+        val next = java.time.LocalTime.now().plusMinutes(10)
+        mutableIntStateOf(next.minute)
+    }
+    var alarmArmed by remember(block.id) { mutableStateOf(false) }
+    var lastFiredMinuteKey by remember(block.id) { mutableStateOf("") }
+
+    LaunchedEffect(alarmArmed, alarmHour, alarmMinute) {
+        while (alarmArmed) {
+            val now = java.time.LocalTime.now()
+            val key = "${now.hour}:${now.minute}"
+            if (now.hour == alarmHour && now.minute == alarmMinute && lastFiredMinuteKey != key) {
+                lastFiredMinuteKey = key
+                alarmArmed = false
+                triggerAlert("%02d:%02d 알람".format(alarmHour, alarmMinute))
+            }
+            delay(1000L)
+        }
     }
 
-    val mm = (remainingSec / 60).toString().padStart(2, '0')
-    val ss = (remainingSec % 60).toString().padStart(2, '0')
+    // ===== PAGE 2: STOPWATCH STATE (With optional target-time alert & Lap!) =====
+    var swTenths by remember(block.id) { mutableStateOf(0L) }
+    var swRunning by remember(block.id) { mutableStateOf(false) }
+    var swTargetMinutes by remember(block.id) { mutableIntStateOf(0) } // 0 = OFF
+    var swTargetFired by remember(block.id) { mutableStateOf(false) }
+    var swLastLap by remember(block.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(swRunning, swTargetMinutes) {
+        while (swRunning) {
+            delay(100L)
+            swTenths += 1L
+            if (swTargetMinutes > 0 && !swTargetFired && swTenths >= swTargetMinutes * 600L) {
+                swTargetFired = true
+                triggerAlert("스톱워치 ${swTargetMinutes}분 도달")
+            }
+        }
+    }
+
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val modeLabels = listOf("타이머", "알람", "스톱워치")
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.darkCard)
-            .border(1.dp, colors.border, shape)
+            .border(
+                width = if (ringingLabel != null) 1.6.dp else 1.dp,
+                color = if (ringingLabel != null) Color(0xFFF59E0B) else colors.border,
+                shape = shape
+            )
             .combinedClickable(
                 onClick = {},
                 onLongClick = {
@@ -4428,62 +4555,419 @@ private fun FocusTimerCard(
                     onLongPress()
                 }
             )
-            .padding(if (isHalfWidth) 14.dp else 18.dp)
+            .padding(if (isHalfWidth) 12.dp else 16.dp)
     ) {
         MatrixVentCorner(modifier = Modifier.align(Alignment.TopEnd))
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (colors.isMatrix) MatrixSignalDot()
-                Text(
-                    text = block.subtitle.ifBlank { "CHRONO // FOCUS" },
-                    color = colors.darkCardFg.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
-                )
-            }
-            Spacer(Modifier.height(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Header: Mode Switcher (Tap OR Swipe left/right!)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$mm:$ss",
-                    color = colors.darkCardFg,
-                    fontSize = if (isHalfWidth) 22.sp else 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent)
-                            .clickable { running = !running },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = colors.accentFg)
-                    }
-                    if (!isHalfWidth) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (colors.isMatrix) MatrixSignalDot()
+                    modeLabels.forEachIndexed { idx, lbl ->
+                        val active = pagerState.currentPage == idx
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .clickable { running = false; remainingSec = totalSec },
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Rounded.Refresh, "리셋", tint = colors.darkCardFg, modifier = Modifier.size(18.dp)) }
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (active) colors.accent.copy(alpha = 0.22f)
+                                    else Color.White.copy(alpha = 0.05f)
+                                )
+                                .border(
+                                    width = if (active) 0.8.dp else 0.dp,
+                                    color = if (active) colors.accent else Color.Transparent,
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                }
+                                .padding(horizontal = if (isHalfWidth) 5.dp else 7.dp, vertical = 2.5.dp)
+                        ) {
+                            Text(
+                                text = if (isHalfWidth && idx == 2) "스톱" else lbl,
+                                color = if (active) colors.accent else colors.darkCardFg.copy(alpha = 0.62f),
+                                fontSize = if (isHalfWidth) 9.sp else 10.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
+                            )
+                        }
+                    }
+                }
+                if (!isHalfWidth) {
+                    Text(
+                        text = "0${pagerState.currentPage + 1}/03",
+                        color = colors.darkCardFg.copy(alpha = 0.48f),
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            // Active Sound Alert Banner (1-tap silence!)
+            if (ringingLabel != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF59E0B).copy(alpha = 0.24f))
+                        .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
+                        .clickable { silenceAlert() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🔔 ${ringingLabel}",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "소리 끄기",
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Horizontal Swipeable 3-Mode Pager
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                when (page) {
+                    // === PAGE 0: TIMER ===
+                    0 -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = formatChronoCountdown(timerRemainingSec),
+                                color = colors.darkCardFg,
+                                fontSize = if (isHalfWidth) 20.sp else 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                        .clickable {
+                                            silenceAlert()
+                                            if (timerRemainingSec == 0) timerRemainingSec = timerTotalSec
+                                            timerRunning = !timerRunning
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        null,
+                                        tint = colors.accentFg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable {
+                                            silenceAlert()
+                                            timerRunning = false
+                                            timerRemainingSec = timerTotalSec
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, "리셋", tint = colors.darkCardFg, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                        // Direct inline duration adjustment buttons right on the widget!
+                        val deltas = if (isHalfWidth) listOf(-5 to "-5m", -1 to "-1m", 1 to "+1m", 5 to "+5m")
+                        else listOf(-5 to "-5m", -1 to "-1m", 1 to "+1m", 5 to "+5m", 15 to "+15m")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            deltas.forEach { (deltaMin, label) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .clickable {
+                                            silenceAlert()
+                                            val nextSec = (timerTotalSec + deltaMin * 60).coerceIn(60, 180 * 60)
+                                            timerTotalSec = nextSec
+                                            if (!timerRunning) {
+                                                timerRemainingSec = nextSec
+                                            } else {
+                                                timerRemainingSec = (timerRemainingSec + deltaMin * 60).coerceIn(10, 180 * 60)
+                                            }
+                                        }
+                                        .padding(vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = colors.darkCardFg.copy(alpha = 0.88f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // === PAGE 1: ALARM ===
+                    1 -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "%02d:%02d".format(alarmHour, alarmMinute),
+                                color = if (alarmArmed) colors.accent else colors.darkCardFg,
+                                fontSize = if (isHalfWidth) 20.sp else 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (alarmArmed) colors.accent else Color.White.copy(alpha = 0.14f))
+                                        .clickable {
+                                            silenceAlert()
+                                            alarmArmed = !alarmArmed
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (alarmArmed) "ON" else "OFF",
+                                        color = if (alarmArmed) colors.accentFg else colors.darkCardFg,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                if (!isHalfWidth) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .clickable {
+                                                runCatching {
+                                                    val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM).apply {
+                                                        putExtra(android.provider.AlarmClock.EXTRA_HOUR, alarmHour)
+                                                        putExtra(android.provider.AlarmClock.EXTRA_MINUTES, alarmMinute)
+                                                        putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                    context.startActivity(intent)
+                                                    alarmArmed = true
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("시계등록", color = colors.darkCardFg.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        // Inline alarm hour/minute adjustment chips!
+                        val alarmBtns = listOf(
+                            Triple(-1, 0, "-1h"),
+                            Triple(1, 0, "+1h"),
+                            Triple(0, -5, "-5m"),
+                            Triple(0, 5, "+5m"),
+                            Triple(0, 1, "+1m")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            alarmBtns.take(if (isHalfWidth) 4 else 5).forEach { (dh, dm, lbl) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .clickable {
+                                            silenceAlert()
+                                            val totalMins = ((alarmHour * 60 + alarmMinute + dh * 60 + dm) % 1440 + 1440) % 1440
+                                            alarmHour = totalMins / 60
+                                            alarmMinute = totalMins % 60
+                                            lastFiredMinuteKey = ""
+                                        }
+                                        .padding(vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        color = colors.darkCardFg.copy(alpha = 0.88f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // === PAGE 2: STOPWATCH (With optional target-time chime & Lap!) ===
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    text = formatStopwatchTenths(swTenths),
+                                    color = colors.darkCardFg,
+                                    fontSize = if (isHalfWidth) 19.sp else 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                if (swLastLap != null) {
+                                    Text(
+                                        text = "LAP $swLastLap",
+                                        color = colors.accent,
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                        .clickable {
+                                            silenceAlert()
+                                            swRunning = !swRunning
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (swRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        null,
+                                        tint = colors.accentFg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable {
+                                            if (swRunning) {
+                                                swLastLap = formatStopwatchTenths(swTenths)
+                                            } else {
+                                                silenceAlert()
+                                                swTenths = 0L
+                                                swLastLap = null
+                                                swTargetFired = false
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (swRunning) {
+                                        Text("L", color = colors.darkCardFg, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    } else {
+                                        Icon(Icons.Rounded.Refresh, "리셋", tint = colors.darkCardFg, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
+                        }
+                        // Inline stopwatch target time (rings sound when elapsed hits target!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (swTargetMinutes > 0) colors.accent.copy(alpha = 0.18f)
+                                        else Color.White.copy(alpha = 0.06f)
+                                    )
+                                    .clickable {
+                                        swTargetMinutes = 0
+                                        swTargetFired = false
+                                    }
+                                    .padding(vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (swTargetMinutes > 0) "목표 ${swTargetMinutes}m" else "목표 OFF",
+                                    color = if (swTargetMinutes > 0) colors.accent else colors.darkCardFg.copy(alpha = 0.7f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            listOf(-1 to "-1m", 1 to "+1m", 5 to "+5m").forEach { (d, lbl) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .clickable {
+                                            swTargetMinutes = (swTargetMinutes + d).coerceIn(0, 180)
+                                            swTargetFired = false
+                                        }
+                                        .padding(vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        color = colors.darkCardFg.copy(alpha = 0.88f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+
             if (colors.isMatrix) {
-                Spacer(Modifier.height(10.dp))
                 HazardTicksBar()
             }
         }

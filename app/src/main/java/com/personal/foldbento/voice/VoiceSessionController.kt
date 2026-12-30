@@ -27,6 +27,7 @@ class VoiceSessionController(
     private val audioEngine: VoiceAudioEngine,
     private val weatherEngine: WeatherQueryEngine? = null,
     private val nearbyPlaceEngine: NearbyPlaceQueryEngine? = null,
+    private val deviceControlEngine: DeviceControlEngine? = null,
     private val memoryStore: ConversationMemoryRepository? = null,
     private val webSearchRunner: (String, String) -> WebSearchResult = { apiKey, query ->
         OpenAiWebSearchRunner.search(apiKey, query)
@@ -260,6 +261,7 @@ class VoiceSessionController(
             scheduleWriteToolEnabled = settings.scheduleWriteEnabled,
             weatherToolEnabled = weatherEngine != null,
             nearbyPlacesToolEnabled = nearbyPlaceEngine != null,
+            deviceControlToolEnabled = deviceControlEngine != null,
             webSearchEnabled = settings.webSearchEnabled,
             memoryToolEnabled = settings.conversationMemoryEnabled && memoryStore != null
         )
@@ -547,6 +549,23 @@ class VoiceSessionController(
                         )
                     }
                     activeClient?.sendToolResult(callId, toolName, res.payloadJson, true)
+                }
+            }
+
+            DeviceControlEngine.TOOL_NAME -> {
+                val engine = deviceControlEngine
+                if (engine == null) {
+                    activeClient?.sendToolResult(callId, toolName, """{"status":"unavailable"}""", true)
+                    return
+                }
+                scope.launch(ioDispatcher) {
+                    val resultJson = engine.executeToolCall(argumentsJson)
+                    if (sessionId != sessionSeq.get()) return@launch
+                    val msg = runCatching { JSONObject(resultJson).optString("message", "") }.getOrDefault("")
+                    if (msg.isNotBlank()) {
+                        _uiState.value = _uiState.value.copy(subtitleText = msg)
+                    }
+                    activeClient?.sendToolResult(callId, toolName, resultJson, true)
                 }
             }
 

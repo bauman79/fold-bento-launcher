@@ -596,7 +596,7 @@ fun AddBlockBottomSheet(
                 Triple(BlockType.MEDIA_PLAYER, Icons.Rounded.PlayCircleOutline, "미디어 플레이어 (3가지 스타일)" to "데크 카드 · 이퀄라이저 바 · 슬림 웨이브폼 선택"),
                 Triple(BlockType.DEVICE_STATS, Icons.Rounded.Speed, "기기 상태 · 배터리 (3가지 스타일)" to "시스템 바 · 충전 블록 게이지 · 터빈 링 다이얼 선택"),
                 Triple(BlockType.TODO_CARD, Icons.Rounded.CheckCircleOutline, "할 일 연동 카드 (3가지 스타일)" to "체크리스트 · 세그먼트 달성 바 · 컴팩트 리스트 선택"),
-                Triple(BlockType.FOCUS_TIMER, Icons.Rounded.Bolt, "집중 타이머 (2가지 스타일)" to "디지털 타이머 · 아크 링 카운트다운 (시간 자유 설정)"),
+                Triple(BlockType.FOCUS_TIMER, Icons.Rounded.Bolt, "타이머 · 알람 · 스톱워치" to "가로 스와이프 전환 · 위젯 내 시간 직접 수정 · 완료 알림음"),
                 Triple(BlockType.THEME_SWITCH, Icons.Rounded.Contrast, "테마 스위치 (2가지 스타일)" to "풀 컨트롤 패널 · 나이트 모드 슬림 스위치 선택"),
                 Triple(BlockType.QUICK_SEARCH, Icons.Rounded.Search, "유니버설 퀵 서치" to "홈에서 초성 앱 검색 · 구글/네이버 웹 검색 바로 실행"),
                 Triple(BlockType.WEB_SHORTCUT, Icons.Rounded.Link, "Bauman 듀얼 앱 키 · 바로가기 (1/4폭 NEW)" to "1/4폭 매트릭스 텍스트 버튼 · 탭 1번 앱 / ↓스와이프 2번 앱(노란 점) · 웹 URL"),

@@ -41,6 +41,18 @@ class LauncherRepository(private val context: Context) {
         File(context.filesDir, "fold_bento_state_v1.json")
     }
 
+    /**
+     * Synchronously reads the saved dashboard JSON (~10-30KB) during ViewModel creation so frame 0
+     * renders immediately with zero blank-screen flash while installed app icons load in background.
+     */
+    fun loadSavedStateSync(): LauncherState? {
+        if (!stateFile.exists()) return null
+        val loaded = runCatching {
+            json.decodeFromString<LauncherState>(stateFile.readText())
+        }.getOrNull() ?: return null
+        return loaded.takeIf { it.tabs.isNotEmpty() }
+    }
+
     suspend fun loadState(
         installedApps: List<InstalledApp>,
         appsRepo: InstalledAppsRepository,

@@ -60,6 +60,80 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val weatherDataSource = com.personal.foldbento.voice.OpenMeteoWeatherDataSource(application, weatherRepo)
     val weatherQueryEngine = com.personal.foldbento.voice.WeatherQueryEngine(weatherDataSource)
     val nearbyPlaceQueryEngine = com.personal.foldbento.voice.NearbyPlaceQueryEngine(application, weatherRepo)
+    val deviceControlEngine = com.personal.foldbento.voice.DeviceControlEngine(
+        context = application,
+        host = object : com.personal.foldbento.voice.DeviceControlHost {
+            override fun addTodoItem(text: String): String {
+                addTodo(text)
+                return text
+            }
+
+            override fun completeTodoItem(query: String): String? {
+                val target = _state.value.todos.firstOrNull { !it.done && it.title.contains(query, ignoreCase = true) }
+                    ?: return null
+                toggleTodo(target.id)
+                return target.title
+            }
+
+            override fun setDarkMode(mode: String): String {
+                val opt = when {
+                    mode.contains("dark") || mode.contains("다크") || mode.contains("어둡") -> DarkModeOption.DARK
+                    mode.contains("light") || mode.contains("라이트") || mode.contains("밝") -> DarkModeOption.LIGHT
+                    else -> DarkModeOption.SYSTEM
+                }
+                setDarkMode(opt)
+                return when (opt) {
+                    DarkModeOption.DARK -> "다크"
+                    DarkModeOption.LIGHT -> "라이트"
+                    DarkModeOption.SYSTEM -> "시스템"
+                }
+            }
+
+            override fun switchTabByName(query: String): String? {
+                val tabs = _state.value.tabs
+                val byIdx = query.toIntOrNull()?.let { idx -> tabs.getOrNull(idx - 1) }
+                val matched = byIdx
+                    ?: tabs.firstOrNull { it.title.equals(query, ignoreCase = true) || it.id.equals(query, ignoreCase = true) }
+                    ?: tabs.firstOrNull { it.title.contains(query, ignoreCase = true) }
+                    ?: return null
+                selectTab(matched.id)
+                return matched.title
+            }
+
+            override fun launchAppByName(query: String): String? {
+                val apps = _installedApps.value
+                val matched = apps.firstOrNull { it.label.equals(query, ignoreCase = true) }
+                    ?: apps.firstOrNull { it.label.contains(query, ignoreCase = true) }
+                    ?: apps.firstOrNull { it.packageName.contains(query, ignoreCase = true) }
+                    ?: return null
+                appsRepo.launchApp(matched.packageName)
+                return matched.label
+            }
+
+            override fun buildDailyBriefingPayload(): org.json.JSONObject {
+                val pendingTodos = _state.value.todos.filter { !it.done }
+                val todayEvents = _calendarEvents.value
+                val weather = _weatherMap.value.values.firstOrNull()
+                val timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                val zone = java.time.ZoneId.systemDefault()
+                val eventSummaries = todayEvents.take(5).map { ev ->
+                    val tLabel = if (ev.allDay) "종일" else java.time.Instant.ofEpochMilli(ev.startMillis).atZone(zone).format(timeFmt)
+                    "$tLabel ${ev.title}".trim()
+                }
+                return org.json.JSONObject()
+                    .put("status", "ok")
+                    .put("pending_todo_count", pendingTodos.size)
+                    .put("pending_todos", org.json.JSONArray(pendingTodos.take(5).map { it.title }))
+                    .put("today_event_count", todayEvents.size)
+                    .put("today_events", org.json.JSONArray(eventSummaries))
+                    .put(
+                        "weather",
+                        if (weather != null) "${weather.cityName} ${weather.tempC}°C ${weather.conditionKr}"
+                        else "날씨 정보 없음"
+                    )
+            }
+        }
+    )
     val conversationMemoryStore = com.personal.foldbento.voice.LocalFileConversationMemoryStore(application)
     val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
     val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(
@@ -69,6 +143,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         scope = viewModelScope,
         weatherEngine = weatherQueryEngine,
         nearbyPlaceEngine = nearbyPlaceQueryEngine,
+        deviceControlEngine = deviceControlEngine,
         memoryStore = conversationMemoryStore
     )
 
@@ -89,13 +164,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _voiceKeyVersion = MutableStateFlow(0)
     val voiceKeyVersion: StateFlow<Int> = _voiceKeyVersion.asStateFlow()
 
-    private val _state = MutableStateFlow(LauncherState())
+    private val initialSavedState: LauncherState? = launcherRepo.loadSavedStateSync()
+    private val _state = MutableStateFlow(initialSavedState ?: LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val installedApps: StateFlow<List<InstalledApp>> = _installedApps.asStateFlow()
 
-    private val _activeTabId = MutableStateFlow("home")
+    private val _activeTabId = MutableStateFlow(initialSavedState?.tabs?.firstOrNull()?.id ?: "home")
     val activeTabId: StateFlow<String> = _activeTabId.asStateFlow()
 
     private val _editMode = MutableStateFlow(false)
@@ -150,16 +226,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun initialize() {
         viewModelScope.launch {
-            val apps = appsRepo.loadInstalledApps()
-            _installedApps.value = apps
-            val loaded = launcherRepo.loadState(apps, appsRepo, mediaControlHelper, weatherRepo)
-            _state.value = loaded
-            if (loaded.tabs.none { it.id == _activeTabId.value }) {
-                _activeTabId.value = loaded.tabs.first().id
-            }
+            // 1. Refresh lightweight data immediately while saved dashboard is already rendered!
             refreshCalendarEvents()
             refreshAllRandomGalleryBlocks()
             refreshAllWeatherBlocks()
+
+            // 2. Load installed apps asynchronously (never blocks dashboard rendering!)
+            val apps = appsRepo.loadInstalledApps()
+            _installedApps.value = apps
+
+            // 3. Only run full migration/starter-layout generation if needed
+            if (initialSavedState == null || initialSavedState.version < 4) {
+                val loaded = launcherRepo.loadState(apps, appsRepo, mediaControlHelper, weatherRepo)
+                _state.value = loaded
+                if (loaded.tabs.none { it.id == _activeTabId.value }) {
+                    _activeTabId.value = loaded.tabs.first().id
+                }
+                refreshAllWeatherBlocks()
+            }
+
             kotlinx.coroutines.delay(4000L)
             checkForAppUpdate(silent = true)
         }

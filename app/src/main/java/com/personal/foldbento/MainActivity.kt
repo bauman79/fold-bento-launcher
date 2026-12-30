@@ -389,7 +389,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.widgetHostManager.startListening()
-        viewModel.reloadInstalledApps()
+        if (viewModel.installedApps.value.isEmpty()) {
+            viewModel.reloadInstalledApps()
+        }
         viewModel.refreshCalendarEvents()
         viewModel.refreshAllWeatherBlocks()
     }

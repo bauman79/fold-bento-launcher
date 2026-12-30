@@ -30,6 +30,7 @@ data class VoiceSessionConfig(
     val scheduleWriteToolEnabled: Boolean = false,
     val weatherToolEnabled: Boolean = true,
     val nearbyPlacesToolEnabled: Boolean = true,
+    val deviceControlToolEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
     val memoryToolEnabled: Boolean = true
 )
@@ -445,6 +446,14 @@ class GeminiLiveClient(
                         .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
                 )
             }
+            if (config.deviceControlToolEnabled) {
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", DeviceControlEngine.TOOL_NAME)
+                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
+                        .put("parameters", DeviceControlEngine.parametersJson())
+                )
+            }
             if (config.memoryToolEnabled) {
                 fnDecls.put(
                     JSONObject()
@@ -758,6 +767,15 @@ class OpenAiRealtimeClient(
                             .put("name", NearbyPlaceQueryEngine.TOOL_NAME)
                             .put("description", "현재 위치 주변 맛집·카페·식당을 검색해 홈런처 위 팝업 카드로 보여준다.")
                             .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
+                    )
+                }
+                if (config.deviceControlToolEnabled) {
+                    toolsArr.put(
+                        JSONObject()
+                            .put("type", "function")
+                            .put("name", DeviceControlEngine.TOOL_NAME)
+                            .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
+                            .put("parameters", DeviceControlEngine.parametersJson())
                     )
                 }
                 if (config.webSearchEnabled) {
