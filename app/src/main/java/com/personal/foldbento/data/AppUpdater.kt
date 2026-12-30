@@ -89,12 +89,22 @@ object GitHubReleaseParser {
             val apkAsset = assets.firstOrNull { elem ->
                 val assetName = elem.jsonObject["name"]?.jsonPrimitive?.content.orEmpty()
                 assetName.endsWith(".apk", ignoreCase = true)
-            }?.jsonObject ?: return null
+            }?.jsonObject
 
-            val downloadUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val downloadUrl: String
+            val apkName: String
+            val apkSize: Long
+            if (apkAsset != null) {
+                downloadUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content?.trim().orEmpty()
+                apkName = apkAsset["name"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "update.apk" }
+                apkSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+            } else {
+                val urlMatch = Regex("""(?i)APK_URL:\s*(https://\S+\.apk)""").find(body)
+                downloadUrl = urlMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                apkName = downloadUrl.substringAfterLast('/').ifBlank { "FoldBentoLauncher-$tag.apk" }
+                apkSize = 0L
+            }
             if (downloadUrl.isBlank()) return null
-            val apkName = apkAsset["name"]?.jsonPrimitive?.content?.trim().orEmpty().ifBlank { "update.apk" }
-            val apkSize = apkAsset["size"]?.jsonPrimitive?.longOrNull ?: 0L
 
             GitHubReleaseInfo(
                 tagName = tag,

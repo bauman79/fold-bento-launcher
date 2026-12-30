@@ -51,6 +51,26 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun parsesApkUrlFallbackFromReleaseBody() {
+        val bodyFallbackJson = """
+            {
+              "tag_name": "v3.4.0",
+              "name": "Fold Bento v3.4.0",
+              "body": "업데이트 노트\nAPK_URL: https://github.com/bauman79/fold-bento-launcher/raw/apk-releases/FoldBentoLauncher-v3.4.0.apk",
+              "assets": []
+            }
+        """.trimIndent()
+        val parsed = GitHubReleaseParser.parseLatestReleaseJson(bodyFallbackJson)
+        assertNotNull(parsed)
+        assertEquals("v3.4.0", parsed!!.tagName)
+        assertEquals("FoldBentoLauncher-v3.4.0.apk", parsed.apkFileName)
+        assertEquals(
+            "https://github.com/bauman79/fold-bento-launcher/raw/apk-releases/FoldBentoLauncher-v3.4.0.apk",
+            parsed.apkDownloadUrl
+        )
+    }
+
+    @Test
     fun returnsNullWhenReleaseHasNoApkAsset() {
         val noApkJson = """
             {
