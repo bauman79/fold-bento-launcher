@@ -139,6 +139,13 @@ class CatCompanionEngine(
     private var reactionLockTimer: Float = 0f
     private var sleepCooldownTimer: Float = 0f
 
+    // Situational & occasional ambient mini emoticon speech bubble (e.g. "><", "=ㅅ=", "♪", "zZ")
+    private var emoticonText: String? = null
+    private var emoticonRemainingSec: Float = 0f
+    private var emoticonDurationSec: Float = 2.0f
+    private var emoticonAmbientCooldownSec: Float = 9.0f
+    private var lastEmoticonState: CatBehaviorState = CatBehaviorState.OBSERVE
+
     // Solved 4-leg 2-bone IK state & contact error metric
     private var frontLeftLeg = LimbIKState()
     private var frontRightLeg = LimbIKState()
@@ -656,6 +663,37 @@ class CatCompanionEngine(
         }
         val targetCatBlend = if (catMoving && isGrounded && catStepDx > 0.12f) 1f else 0f
         gaitBlend = expSmooth(gaitBlend, targetCatBlend, if (targetCatBlend > 0.5f) 12f else 10f, dt)
+
+        // ===== SITUATIONAL & AMBIENT MINI EMOTICON BUBBLE =====
+        if (emoticonRemainingSec > 0f) {
+            emoticonRemainingSec = max(0f, emoticonRemainingSec - dt)
+            if (emoticonRemainingSec <= 0f) emoticonText = null
+        }
+        emoticonAmbientCooldownSec = max(0f, emoticonAmbientCooldownSec - dt)
+        if (state != lastEmoticonState) {
+            lastEmoticonState = state
+            when (state) {
+                CatBehaviorState.JUMP_ARC -> showCatEmoticon(if (rng.nextBoolean()) "><" else "^▽^", 1.5f)
+                CatBehaviorState.DESCEND_JUMP -> showCatEmoticon(if (rng.nextBoolean()) "!!" else "><", 1.2f)
+                CatBehaviorState.MANUAL_REACT -> showCatEmoticon(if (rng.nextBoolean()) "><" else "♥", 1.7f)
+                CatBehaviorState.CURLED_SLEEP -> showCatEmoticon("zZ", 2.4f)
+                CatBehaviorState.STRETCH -> showCatEmoticon("=ㅅ=", 1.8f)
+                else -> Unit
+            }
+        }
+        if (emoticonRemainingSec <= 0f && emoticonAmbientCooldownSec <= 0f && !voiceState.isActive) {
+            val ambientPool = when (state) {
+                CatBehaviorState.CURLED_SLEEP -> listOf("zZ", "=ㅅ=")
+                CatBehaviorState.LOAF_REST, CatBehaviorState.EDGE_DANGLE -> listOf("=ㅅ=", "♪", "•_•", "~_~")
+                CatBehaviorState.WALK, CatBehaviorState.RUN -> listOf("♪", "><", "•_•")
+                CatBehaviorState.OBSERVE -> listOf("•_•?", "=ㅅ=", "><", "♪")
+                else -> emptyList()
+            }
+            if (ambientPool.isNotEmpty()) {
+                showCatEmoticon(ambientPool[rng.nextInt(ambientPool.size)], 2.1f)
+                emoticonAmbientCooldownSec = 11f + rng.nextFloat() * 11f
+            }
+        }
 
         // ===== SEQUENTIAL FELINE ORIENTATION: EARS -> EYES/HEAD -> BODY (Spec Section 1 & 2!) =====
         val prevYaw = yawDeg
@@ -2049,8 +2087,59 @@ class CatCompanionEngine(
             activeReactionLabel = activeReactionLabel,
             gaitPhaseRad = gaitPhaseRad,
             gaitBlend = gaitBlend,
+            trampolineScale = computeTrampolineScale(),
+            trampolineX = activeStep?.takeoffFloorX ?: chest.x,
+            trampolineY = activeStep?.takeoffFloorY ?: (pelvis.y + hPx * 0.35f),
+            trampolineFlex = computeTrampolineFlex(),
+            miniEmoticon = emoticonText,
+            miniEmoticonAlpha = computeCatEmoticonAlpha(),
             clock = clock
         )
+    }
+
+    private fun showCatEmoticon(text: String, durationSec: Float) {
+        emoticonText = text
+        emoticonDurationSec = durationSec.coerceAtLeast(0.5f)
+        emoticonRemainingSec = emoticonDurationSec
+    }
+
+    private fun computeCatEmoticonAlpha(): Float {
+        if (emoticonText.isNullOrBlank() || emoticonRemainingSec <= 0f) return 0f
+        val elapsed = (emoticonDurationSec - emoticonRemainingSec).coerceAtLeast(0f)
+        val fadeIn = (elapsed / 0.18f).coerceIn(0f, 1f)
+        val fadeOut = (emoticonRemainingSec / 0.28f).coerceIn(0f, 1f)
+        return min(fadeIn, fadeOut)
+    }
+
+    private fun computeTrampolineScale(): Float {
+        if (activeStep == null) return 0f
+        return when (state) {
+            CatBehaviorState.CROUCH_WIGGLE -> (stateElapsed / 0.18f).coerceIn(0f, 1f)
+            CatBehaviorState.JUMP_ARC -> {
+                when {
+                    stateElapsed < 0.38f -> 1f
+                    stateElapsed < 0.68f -> (1f - (stateElapsed - 0.38f) / 0.30f).coerceIn(0f, 1f)
+                    else -> 0f
+                }
+            }
+            else -> 0f
+        }
+    }
+
+    private fun computeTrampolineFlex(): Float {
+        if (activeStep == null) return 0f
+        return when (state) {
+            CatBehaviorState.CROUCH_WIGGLE -> {
+                val t = (stateElapsed / max(stateDuration, 0.35f)).coerceIn(0f, 1f)
+                sin(t * PI.toFloat() * 0.5f) * 0.85f
+            }
+            CatBehaviorState.JUMP_ARC -> {
+                if (stateElapsed < 0.65f) {
+                    -cos(stateElapsed * 24f) * exp(-stateElapsed * 5.2f) * 0.95f
+                } else 0f
+            }
+            else -> 0f
+        }
     }
 
     private fun computeDesiredEarAngles(): Pair<Float, Float> {

@@ -26,6 +26,7 @@ class VoiceSessionController(
     private val scheduleEngine: ScheduleQueryEngine,
     private val audioEngine: VoiceAudioEngine,
     private val weatherEngine: WeatherQueryEngine? = null,
+    private val nearbyPlaceEngine: NearbyPlaceQueryEngine? = null,
     private val memoryStore: ConversationMemoryRepository? = null,
     private val webSearchRunner: (String, String) -> WebSearchResult = { apiKey, query ->
         OpenAiWebSearchRunner.search(apiKey, query)
@@ -126,6 +127,12 @@ class VoiceSessionController(
             pendingCalendarMutation = null,
             subtitleText = "${proposal.action.labelKr} 요청을 취소했습니다."
         )
+    }
+
+    fun dismissNearbyPlacesPopup() {
+        if (_uiState.value.nearbyPlacesPopup != null) {
+            _uiState.value = _uiState.value.copy(nearbyPlacesPopup = null)
+        }
     }
 
     fun isReadyForDoubleTap(settings: VoiceSettings): Boolean {
@@ -252,6 +259,7 @@ class VoiceSessionController(
             scheduleToolEnabled = settings.scheduleReadEnabled,
             scheduleWriteToolEnabled = settings.scheduleWriteEnabled,
             weatherToolEnabled = weatherEngine != null,
+            nearbyPlacesToolEnabled = nearbyPlaceEngine != null,
             webSearchEnabled = settings.webSearchEnabled,
             memoryToolEnabled = settings.conversationMemoryEnabled && memoryStore != null
         )
@@ -260,6 +268,7 @@ class VoiceSessionController(
             sessionState = VoiceSessionState.CONNECTING,
             activeProvider = provider,
             subtitleText = "연결 중...",
+            nearbyPlacesPopup = _uiState.value.nearbyPlacesPopup,
             sessionId = sid
         )
 
@@ -304,7 +313,11 @@ class VoiceSessionController(
         currentUserTranscript.clear()
         currentAssistantTranscript.clear()
         currentTurnUsedPrivateSchedule = false
-        _uiState.value = VoiceUiSnapshot(sessionState = VoiceSessionState.IDLE)
+        val preservedPopup = _uiState.value.nearbyPlacesPopup
+        _uiState.value = VoiceUiSnapshot(
+            sessionState = VoiceSessionState.IDLE,
+            nearbyPlacesPopup = preservedPopup
+        )
     }
 
     // ===== RealtimeVoiceListener callbacks (strictly guarded by active sessionId!) =====
@@ -505,6 +518,33 @@ class VoiceSessionController(
                     if (sessionId != sessionSeq.get() || activeTurn != turnSeq.get()) return@launch
                     res.grounding?.let { g ->
                         _uiState.value = _uiState.value.copy(grounding = g)
+                    }
+                    activeClient?.sendToolResult(callId, toolName, res.payloadJson, true)
+                }
+            }
+
+            NearbyPlaceQueryEngine.TOOL_NAME -> {
+                val engine = nearbyPlaceEngine
+                if (engine == null) {
+                    activeClient?.sendToolResult(callId, toolName, """{"status":"unavailable"}""", true)
+                    return
+                }
+                _uiState.value = _uiState.value.copy(
+                    sessionState = VoiceSessionState.SEARCHING,
+                    subtitleText = "주변 장소 찾는 중..."
+                )
+                idleTimeoutJob?.cancel()
+                val settingsSnapshot = activeSettings
+                val providerSnapshot = settingsSnapshot.provider
+                val keySnapshot = activeApiKey
+                scope.launch(ioDispatcher) {
+                    val res = engine.executeToolCall(argumentsJson, providerSnapshot, keySnapshot, settingsSnapshot)
+                    if (sessionId != sessionSeq.get() || activeTurn != turnSeq.get()) return@launch
+                    if (res.popup != null) {
+                        _uiState.value = _uiState.value.copy(
+                            nearbyPlacesPopup = res.popup,
+                            subtitleText = "${res.popup.regionName} 주변 ${res.popup.queryTopic} 추천"
+                        )
                     }
                     activeClient?.sendToolResult(callId, toolName, res.payloadJson, true)
                 }

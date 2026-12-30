@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -175,6 +177,11 @@ fun DrawScope.drawPhotographicRobot(
         )
     }
 
+    // 1.5. Pocket folding ladder (pulls out of waist pocket -> leans on widget -> stows back in pocket!)
+    if (snap.ladderStage != RobotLadderStage.NONE) {
+        drawRobotPocketLadder(snap, h)
+    }
+
     val usePuppet = !reducedMotion && shouldUseArticulatedRobotPuppet(snap, outfit)
     val drawn = if (usePuppet) {
         drawRobotPuppet60fps(snap, outfit, atlas, voiceAmplitude)
@@ -185,8 +192,106 @@ fun DrawScope.drawPhotographicRobot(
         return drawRobotPortraitWithLifeMotion(snap, outfit, atlas, voiceAmplitude, reducedMotion)
     }
 
+    if (snap.ladderTired && !reducedMotion) {
+        drawRobotSweatDrop(snap, h)
+    }
     drawRobotTapCue(snap, h, reducedMotion)
     return true
+}
+
+private fun DrawScope.drawRobotPocketLadder(snap: CompanionFrameSnapshot, h: Float) {
+    val railW = (h * 0.24f).coerceAtLeast(16f)
+    val strokeW = (h * 0.026f).coerceIn(2.2f, 5.0f)
+    val rungStrokeW = (strokeW * 0.85f).coerceAtLeast(1.8f)
+    val railColor = Color(0xFF94A3B8)
+    val railHighlight = Color(0xFFE2E8F0)
+    val rungColor = Color(0xFFF59E0B) // Signature Bauman amber rungs!
+
+    val pocketOrigin = Offset(snap.pelvis.x, snap.pelvis.y - h * 0.04f)
+    val fullBottom = Offset(snap.ladderX, snap.ladderBottomY)
+    val fullTop = Offset(snap.ladderX - snap.climbWallSide * h * 0.05f, snap.ladderTopY)
+
+    val (startPt, endPt, alpha) = when (snap.ladderStage) {
+        RobotLadderStage.PULL_OUT -> {
+            val p = snap.ladderProgress.coerceIn(0f, 1f)
+            val b = Offset(
+                pocketOrigin.x + (fullBottom.x - pocketOrigin.x) * p,
+                pocketOrigin.y + (fullBottom.y - pocketOrigin.y) * p
+            )
+            val topTarget = Offset(
+                pocketOrigin.x + (fullTop.x - pocketOrigin.x) * p,
+                pocketOrigin.y + (fullTop.y - pocketOrigin.y) * p
+            )
+            Triple(b, topTarget, (0.25f + p * 0.75f).coerceIn(0f, 1f))
+        }
+        RobotLadderStage.CLIMBING -> Triple(fullBottom, fullTop, 0.96f)
+        RobotLadderStage.STOW_BACK -> {
+            val p = (1f - snap.ladderProgress.coerceIn(0f, 1f))
+            val b = Offset(
+                pocketOrigin.x + (fullBottom.x - pocketOrigin.x) * p,
+                pocketOrigin.y + (fullBottom.y - pocketOrigin.y) * p
+            )
+            val topTarget = Offset(
+                pocketOrigin.x + (fullTop.x - pocketOrigin.x) * p,
+                pocketOrigin.y + (fullTop.y - pocketOrigin.y) * p
+            )
+            Triple(b, topTarget, p.coerceIn(0f, 1f))
+        }
+        RobotLadderStage.NONE -> return
+    }
+
+    val dx = endPt.x - startPt.x
+    val dy = endPt.y - startPt.y
+    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    if (len < 6f) return
+
+    val halfW = railW * 0.5f * (0.45f + 0.55f * alpha)
+    val leftBottom = Offset(startPt.x - halfW, startPt.y)
+    val leftTop = Offset(endPt.x - halfW, endPt.y)
+    val rightBottom = Offset(startPt.x + halfW, startPt.y)
+    val rightTop = Offset(endPt.x + halfW, endPt.y)
+
+    // Rungs
+    val rungSpacing = (h * 0.145f).coerceAtLeast(10f)
+    val rungCount = (len / rungSpacing).toInt().coerceIn(2, 16)
+    for (i in 1 until rungCount) {
+        val frac = i.toFloat() / rungCount.toFloat()
+        val lx = leftBottom.x + (leftTop.x - leftBottom.x) * frac
+        val ly = leftBottom.y + (leftTop.y - leftBottom.y) * frac
+        val rx = rightBottom.x + (rightTop.x - rightBottom.x) * frac
+        val ry = rightBottom.y + (rightTop.y - rightBottom.y) * frac
+        drawLine(
+            color = rungColor.copy(alpha = alpha * 0.92f),
+            start = Offset(lx, ly),
+            end = Offset(rx, ry),
+            strokeWidth = rungStrokeW,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Side rails (metallic dual-pass)
+    drawLine(railColor.copy(alpha = alpha), leftBottom, leftTop, strokeWidth = strokeW, cap = StrokeCap.Round)
+    drawLine(railColor.copy(alpha = alpha), rightBottom, rightTop, strokeWidth = strokeW, cap = StrokeCap.Round)
+    drawLine(railHighlight.copy(alpha = alpha * 0.55f), leftBottom, leftTop, strokeWidth = strokeW * 0.38f, cap = StrokeCap.Round)
+    drawLine(railHighlight.copy(alpha = alpha * 0.55f), rightBottom, rightTop, strokeWidth = strokeW * 0.38f, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.drawRobotSweatDrop(snap: CompanionFrameSnapshot, h: Float) {
+    val dropPhase = (snap.clock * 1.8f) % 1f
+    val dropY = snap.pelvis.y - h * 0.78f + dropPhase * h * 0.14f
+    val dropX = snap.pelvis.x + h * 0.22f
+    val r = (h * 0.036f).coerceIn(2.5f, 6.5f)
+    val alpha = (1f - dropPhase * 0.7f).coerceIn(0.2f, 0.95f)
+    drawOval(
+        color = Color(0xFF38BDF8).copy(alpha = alpha),
+        topLeft = Offset(dropX - r * 0.7f, dropY - r),
+        size = Size(r * 1.4f, r * 2.1f)
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 0.85f),
+        radius = r * 0.32f,
+        center = Offset(dropX - r * 0.18f, dropY - r * 0.3f)
+    )
 }
 
 private fun DrawScope.drawRobotPortraitWithLifeMotion(
@@ -305,73 +410,18 @@ private fun DrawScope.drawRobotPuppet60fps(
         snap.state == CompanionBehaviorState.DODGE_ASIDE ||
         snap.state == CompanionBehaviorState.MANUAL_SLIDE
 
-    // Smooth, jitter-free 60fps limb angles driven by monotonic distance-integrated walkPhaseRad & gaitBlend!
-    val nearLegDeg: Float
-    val farLegDeg: Float
-    val nearArmDeg: Float
-    val farArmDeg: Float
-    val bodyBobY: Float
-    val bodyLeanDeg: Float
-
-    when {
-        isSeated -> {
-            val dangleAmp = if (snap.state == CompanionBehaviorState.DOZE_REST) 3.5f else 11f
-            val danglePhase = t * (if (snap.state == CompanionBehaviorState.DOZE_REST) 1.3f else 2.8f)
-            nearLegDeg = sin(danglePhase) * dangleAmp
-            farLegDeg = -sin(danglePhase + 0.5f) * dangleAmp
-            nearArmDeg = 14f + sin(t * 1.6f) * 2.5f
-            farArmDeg = -14f - sin(t * 1.6f) * 2.5f
-            bodyBobY = sin(t * 1.8f) * h * 0.010f
-            bodyLeanDeg = if (snap.state == CompanionBehaviorState.DOZE_REST) 6f + sin(t * 1.0f) * 2.5f else sin(t * 1.1f) * 2.0f
-        }
-        isClimbing -> {
-            val climbPhase = t * 7.8f
-            nearArmDeg = -132f + sin(climbPhase) * 24f
-            farArmDeg = -132f - sin(climbPhase) * 24f
-            nearLegDeg = -20f - sin(climbPhase) * 22f
-            farLegDeg = -20f + sin(climbPhase) * 22f
-            bodyBobY = sin(climbPhase * 2f) * h * 0.014f
-            bodyLeanDeg = 9f
-        }
-        isAirborne -> {
-            val vyNorm = (snap.velocity.y / (h * 2.8f)).coerceIn(-1f, 1f)
-            nearLegDeg = -24f + vyNorm * 18f
-            farLegDeg = 18f + vyNorm * 14f
-            nearArmDeg = -100f + vyNorm * 28f
-            farArmDeg = -78f + vyNorm * 22f
-            bodyBobY = 0f
-            bodyLeanDeg = 8f + vyNorm * 10f
-        }
-        snap.state == CompanionBehaviorState.CROUCH || snap.state == CompanionBehaviorState.STAND_UP -> {
-            nearLegDeg = -14f
-            farLegDeg = 16f
-            nearArmDeg = 28f
-            farArmDeg = -22f
-            bodyBobY = h * 0.052f
-            bodyLeanDeg = 14f
-        }
-        isMoving -> {
-            // Pure monotonic distance-driven sinusoidal walk cycle — ZERO snapping, ZERO phase-drift shaking!
-            val p = snap.walkPhaseRad
-            val b = snap.gaitBlend.coerceIn(0f, 1f)
-            val swing = sin(p) * 26f * b
-            nearLegDeg = swing
-            farLegDeg = -swing
-            nearArmDeg = -swing * 0.92f
-            farArmDeg = swing * 0.88f
-            // Smooth gentle cosine double-bounce per full stride (planted at stride apex, lifted at passing)
-            bodyBobY = -(1f - cos(p * 2f)) * 0.5f * h * 0.024f * b
-            bodyLeanDeg = 4.8f * b
-        }
-        else -> {
-            nearLegDeg = sin(t * 1.4f) * 2.0f
-            farLegDeg = -sin(t * 1.4f) * 2.0f
-            nearArmDeg = 5f + sin(t * 1.8f) * 3.0f
-            farArmDeg = -5f - sin(t * 1.8f) * 3.0f
-            bodyBobY = sin(t * 2.0f) * h * 0.010f
-            bodyLeanDeg = sin(t * 1.0f) * 1.8f
-        }
-    }
+    // Smooth, jitter-free 60fps 2-segment articulated limb angles (shoulder+elbow, hip+knee)!
+    val joints = computeRobotLimbJoints(snap, isSeated, isClimbing, isAirborne, isMoving)
+    val nearLegDeg = joints.nearLegDeg
+    val farLegDeg = joints.farLegDeg
+    val nearKneeBendDeg = joints.nearKneeBendDeg
+    val farKneeBendDeg = joints.farKneeBendDeg
+    val nearArmDeg = joints.nearArmDeg
+    val farArmDeg = joints.farArmDeg
+    val nearElbowBendDeg = joints.nearElbowBendDeg
+    val farElbowBendDeg = joints.farElbowBendDeg
+    val bodyBobY = joints.bodyBobFraction * h
+    val bodyLeanDeg = joints.bodyLeanDeg
 
     val voiceBobY = if (voiceAmplitude > 0.04f) -voiceAmplitude.coerceIn(0f, 1f) * h * 0.032f else 0f
     val soleY = pelvis.y + CompanionRigSpec.PELVIS_FROM_SOLE_H * h
@@ -401,23 +451,27 @@ private fun DrawScope.drawRobotPuppet60fps(
         rotate(degrees = bodyLeanDeg * (if (isFrontSeated) 0.5f else 1f), pivot = Offset(rootX, rootY))
         scale(scaleX = snap.squashX, scaleY = snap.squashY, pivot = Offset(rootX, rootY))
     }) {
-        // 1. Far Arm (behind torso)
-        drawRobotPart(
+        // 1. Far Arm (2-segment shoulder + elbow bend)
+        drawArticulatedRobotPart(
             bmp = armBmp,
             targetH = armH,
             pivotNorm = Offset(0.55f, 0.15f),
             worldPivot = Offset(rootX + frontShoulderSpread, shoulderY),
-            angleDeg = farArmDeg,
+            upperDeg = farArmDeg,
+            bendDeg = if (isFrontSeated) farElbowBendDeg * 0.25f else farElbowBendDeg,
+            splitV = 0.52f,
             colorFilter = if (isFrontSeated) null else farTint
         )
 
-        // 2. Far Leg (behind torso, depth-shaded in side view)
-        drawRobotPart(
+        // 2. Far Leg (2-segment hip + knee bend)
+        drawArticulatedRobotPart(
             bmp = legBmp,
             targetH = legH,
             pivotNorm = Offset(0.50f, 0.12f),
             worldPivot = Offset(rootX + frontHipSpread, hipY),
-            angleDeg = farLegDeg,
+            upperDeg = farLegDeg,
+            bendDeg = if (isFrontSeated) farKneeBendDeg * 0.35f else farKneeBendDeg,
+            splitV = 0.54f,
             colorFilter = if (isFrontSeated) null else farTint
         )
 
@@ -430,13 +484,15 @@ private fun DrawScope.drawRobotPuppet60fps(
             angleDeg = if (isSeated) 0f else bodyLeanDeg * 0.25f
         )
 
-        // 4. Near Leg (front crisp stride or dangling front leg)
-        drawRobotPart(
+        // 4. Near Leg (2-segment hip + knee bend)
+        drawArticulatedRobotPart(
             bmp = legBmp,
             targetH = legH,
             pivotNorm = Offset(0.50f, 0.12f),
             worldPivot = Offset(rootX - frontHipSpread, hipY),
-            angleDeg = nearLegDeg
+            upperDeg = nearLegDeg,
+            bendDeg = if (isFrontSeated) nearKneeBendDeg * 0.35f else nearKneeBendDeg,
+            splitV = 0.54f
         )
 
         // 5. Head (cute 3/4 walking head with BOTH glowing pink LED eyes, or front head when seated!)
@@ -467,17 +523,216 @@ private fun DrawScope.drawRobotPuppet60fps(
             isHappy = snap.state == CompanionBehaviorState.MANUAL_HEAD_REACT || snap.shyFactor > 0.3f
         )
 
-        // 6. Near Arm (foreground swing / climbing reach!)
-        drawRobotPart(
+        // 6. Near Arm (2-segment shoulder + elbow bend!)
+        drawArticulatedRobotPart(
             bmp = armBmp,
             targetH = armH,
             pivotNorm = Offset(0.55f, 0.15f),
             worldPivot = Offset(rootX - frontShoulderSpread, shoulderY),
-            angleDeg = nearArmDeg
+            upperDeg = nearArmDeg,
+            bendDeg = if (isFrontSeated) nearElbowBendDeg * 0.25f else nearElbowBendDeg,
+            splitV = 0.52f
         )
     }
 
     return true
+}
+
+internal data class RobotLimbJointPose(
+    val nearLegDeg: Float,
+    val farLegDeg: Float,
+    val nearKneeBendDeg: Float,
+    val farKneeBendDeg: Float,
+    val nearArmDeg: Float,
+    val farArmDeg: Float,
+    val nearElbowBendDeg: Float,
+    val farElbowBendDeg: Float,
+    val bodyBobFraction: Float,
+    val bodyLeanDeg: Float
+)
+
+internal fun computeRobotLimbJoints(
+    snap: CompanionFrameSnapshot,
+    isSeated: Boolean,
+    isClimbing: Boolean,
+    isAirborne: Boolean,
+    isMoving: Boolean
+): RobotLimbJointPose {
+    val t = snap.clock
+    val h = snap.heightPx.coerceAtLeast(1f)
+    return when {
+        isSeated -> {
+            val dangleAmp = if (snap.state == CompanionBehaviorState.DOZE_REST) 3.5f else 11f
+            val danglePhase = t * (if (snap.state == CompanionBehaviorState.DOZE_REST) 1.3f else 2.8f)
+            RobotLimbJointPose(
+                nearLegDeg = -10f + sin(danglePhase) * dangleAmp,
+                farLegDeg = -10f - sin(danglePhase + 0.5f) * dangleAmp,
+                nearKneeBendDeg = 28f + cos(danglePhase) * 8f,
+                farKneeBendDeg = 28f - cos(danglePhase + 0.5f) * 8f,
+                nearArmDeg = 14f + sin(t * 1.6f) * 2.5f,
+                farArmDeg = -14f - sin(t * 1.6f) * 2.5f,
+                nearElbowBendDeg = -18f,
+                farElbowBendDeg = -16f,
+                bodyBobFraction = sin(t * 1.8f) * 0.010f,
+                bodyLeanDeg = if (snap.state == CompanionBehaviorState.DOZE_REST) 6f + sin(t * 1.0f) * 2.5f else sin(t * 1.1f) * 2.0f
+            )
+        }
+        isClimbing -> {
+            val climbPhase = t * 7.8f
+            val s = sin(climbPhase)
+            RobotLimbJointPose(
+                nearArmDeg = -118f + s * 22f,
+                farArmDeg = -118f - s * 22f,
+                nearElbowBendDeg = -46f - maxOf(0f, -s) * 28f,
+                farElbowBendDeg = -46f - maxOf(0f, s) * 28f,
+                nearLegDeg = -28f - s * 22f,
+                farLegDeg = -28f + s * 22f,
+                nearKneeBendDeg = 36f + maxOf(0f, s) * 28f,
+                farKneeBendDeg = 36f + maxOf(0f, -s) * 28f,
+                bodyBobFraction = sin(climbPhase * 2f) * 0.014f,
+                bodyLeanDeg = 9f
+            )
+        }
+        isAirborne -> {
+            val vyNorm = (snap.velocity.y / (h * 2.8f)).coerceIn(-1f, 1f)
+            RobotLimbJointPose(
+                nearLegDeg = -28f + vyNorm * 16f,
+                farLegDeg = 14f + vyNorm * 14f,
+                nearKneeBendDeg = 42f - vyNorm * 14f,
+                farKneeBendDeg = 34f - vyNorm * 10f,
+                nearArmDeg = -96f + vyNorm * 24f,
+                farArmDeg = -74f + vyNorm * 20f,
+                nearElbowBendDeg = -32f,
+                farElbowBendDeg = -26f,
+                bodyBobFraction = 0f,
+                bodyLeanDeg = 8f + vyNorm * 10f
+            )
+        }
+        snap.state == CompanionBehaviorState.CROUCH || snap.state == CompanionBehaviorState.STAND_UP -> {
+            RobotLimbJointPose(
+                nearLegDeg = -24f,
+                farLegDeg = 10f,
+                nearKneeBendDeg = 44f,
+                farKneeBendDeg = 38f,
+                nearArmDeg = 22f,
+                farArmDeg = -18f,
+                nearElbowBendDeg = -38f,
+                farElbowBendDeg = -28f,
+                bodyBobFraction = 0.056f,
+                bodyLeanDeg = 14f
+            )
+        }
+        isMoving -> {
+            // Distance-synchronized articulated walk: swing leg bends knee naturally, stance leg stays supportive!
+            val p = snap.walkPhaseRad
+            val b = snap.gaitBlend.coerceIn(0f, 1f)
+            val swing = sin(p) * 26f * b
+            val nearSwingLift = maxOf(0f, cos(p))
+            val farSwingLift = maxOf(0f, -cos(p))
+            RobotLimbJointPose(
+                nearLegDeg = swing,
+                farLegDeg = -swing,
+                nearKneeBendDeg = (6f + nearSwingLift * 34f) * b,
+                farKneeBendDeg = (6f + farSwingLift * 34f) * b,
+                nearArmDeg = -swing * 0.86f,
+                farArmDeg = swing * 0.82f,
+                nearElbowBendDeg = (-12f - maxOf(0f, sin(p)) * 18f) * b,
+                farElbowBendDeg = (-12f - maxOf(0f, -sin(p)) * 18f) * b,
+                bodyBobFraction = -(1f - cos(p * 2f)) * 0.5f * 0.024f * b,
+                bodyLeanDeg = 4.8f * b
+            )
+        }
+        else -> {
+            RobotLimbJointPose(
+                nearLegDeg = sin(t * 1.4f) * 2.0f,
+                farLegDeg = -sin(t * 1.4f) * 2.0f,
+                nearKneeBendDeg = 4f,
+                farKneeBendDeg = 4f,
+                nearArmDeg = 5f + sin(t * 1.8f) * 3.0f,
+                farArmDeg = -5f - sin(t * 1.8f) * 3.0f,
+                nearElbowBendDeg = -10f,
+                farElbowBendDeg = -10f,
+                bodyBobFraction = sin(t * 2.0f) * 0.010f,
+                bodyLeanDeg = sin(t * 1.0f) * 1.8f
+            )
+        }
+    }
+}
+
+/**
+ * Draws a photographic limb PNG as a seamless 2-segment articulated limb (upper + lower)
+ * bending cleanly at `splitV` (knee or elbow) with a soft overlap and zero extra bitmap allocation.
+ */
+private fun DrawScope.drawArticulatedRobotPart(
+    bmp: ImageBitmap,
+    targetH: Float,
+    pivotNorm: Offset,
+    worldPivot: Offset,
+    upperDeg: Float,
+    bendDeg: Float,
+    splitV: Float = 0.54f,
+    colorFilter: ColorFilter? = null
+) {
+    if (abs(bendDeg) < 2.0f) {
+        drawRobotPart(bmp, targetH, pivotNorm, worldPivot, upperDeg, colorFilter)
+        return
+    }
+    val scale = targetH / bmp.height.coerceAtLeast(1).toFloat()
+    val dstW = (bmp.width * scale).coerceAtLeast(1f)
+    val dstH = targetH.coerceAtLeast(1f)
+    val overlapV = 0.08f
+
+    val upperSrcH = ((splitV + overlapV) * bmp.height).roundToInt().coerceIn(1, bmp.height)
+    val upperDstH = (upperSrcH * scale).roundToInt().coerceAtLeast(1)
+    val upperLeft = worldPivot.x - dstW * pivotNorm.x
+    val upperTop = worldPivot.y - dstH * pivotNorm.y
+
+    withTransform({
+        rotate(degrees = upperDeg, pivot = worldPivot)
+        translate(left = upperLeft, top = upperTop)
+    }) {
+        drawImage(
+            image = bmp,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(bmp.width, upperSrcH),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), upperDstH),
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.High
+        )
+    }
+
+    // Compute exact world-space knee/elbow pivot at end of upper segment
+    val localJx = (0.5f - pivotNorm.x) * dstW
+    val localJy = (splitV - pivotNorm.y) * dstH
+    val rad = upperDeg * (Math.PI / 180.0)
+    val cosA = cos(rad).toFloat()
+    val sinA = sin(rad).toFloat()
+    val jointWorld = Offset(
+        worldPivot.x + localJx * cosA - localJy * sinA,
+        worldPivot.y + localJx * sinA + localJy * cosA
+    )
+
+    val lowerSrcTop = ((splitV - overlapV) * bmp.height).roundToInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+    val lowerSrcH = (bmp.height - lowerSrcTop).coerceAtLeast(1)
+    val lowerDstH = (lowerSrcH * scale).roundToInt().coerceAtLeast(1)
+    val lowerLeft = jointWorld.x - dstW * 0.5f
+    val lowerTop = jointWorld.y - (overlapV * dstH)
+
+    withTransform({
+        rotate(degrees = upperDeg + bendDeg, pivot = jointWorld)
+        translate(left = lowerLeft, top = lowerTop)
+    }) {
+        drawImage(
+            image = bmp,
+            srcOffset = IntOffset(0, lowerSrcTop),
+            srcSize = IntSize(bmp.width, lowerSrcH),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), lowerDstH),
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.High
+        )
+    }
 }
 
 private fun DrawScope.drawRobotPart(

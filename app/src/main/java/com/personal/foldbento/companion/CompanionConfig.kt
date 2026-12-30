@@ -245,5 +245,20 @@ data class CompanionFrameSnapshot(
     val activeReactionLabel: String = "",
     val walkPhaseRad: Float = 0f,
     val gaitBlend: Float = 0f,
+    val ladderStage: RobotLadderStage = RobotLadderStage.NONE,
+    val ladderProgress: Float = 0f,      // 0..1 unfold / climb / stow progress
+    val ladderX: Float = 0f,
+    val ladderBottomY: Float = 0f,
+    val ladderTopY: Float = 0f,
+    val ladderTired: Boolean = false,
+    val miniEmoticon: String? = null,    // Situational mini emoticon bubble (e.g. "><", "ㅡㅡ;;", "♪")
+    val miniEmoticonAlpha: Float = 0f,
     val clock: Float = 0f
 )
+
+enum class RobotLadderStage {
+    NONE,
+    PULL_OUT,   // Pulling folding pocket ladder out & setting it against widget
+    CLIMBING,   // Climbing rungs on the ladder
+    STOW_BACK   // Folding ladder and putting it back in pocket at widget top
+}

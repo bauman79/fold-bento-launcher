@@ -219,5 +219,11 @@ data class CatFrameSnapshot(
     val activeReactionLabel: String = "",
     val gaitPhaseRad: Float = 0f,
     val gaitBlend: Float = 0f,
+    val trampolineScale: Float = 0f,     // 0..1 pop-in/out scale for mini trampoline
+    val trampolineX: Float = 0f,
+    val trampolineY: Float = 0f,
+    val trampolineFlex: Float = 0f,      // + = depressed under paws, - = spring rebound
+    val miniEmoticon: String? = null,    // Situational mini emoticon bubble (e.g. "><", "ㅡㅡ;;", "♪")
+    val miniEmoticonAlpha: Float = 0f,
     val clock: Float = 0f
 )

@@ -296,6 +296,7 @@ fun LauncherCompanionLayer(
     onVoiceStop: () -> Unit = {},
     onApproveCalendarMutation: () -> Unit = {},
     onRejectCalendarMutation: () -> Unit = {},
+    onDismissNearbyPlacesPopup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
@@ -816,6 +817,52 @@ fun LauncherCompanionLayer(
             }
 
             // ===== NON-OVERLAPPING COMPACT HOME VOICE BUBBLE + EXPANDABLE GROUNDING SOURCE CARD =====
+            // ===== MINI EMOTICON SPEECH BUBBLES (><, ㅡㅡ;;, 헉;;, ^▽^, ♪, zZ) =====
+            if (voiceUi.sessionState == VoiceSessionState.IDLE && !shouldPause) {
+                val minEmoY = statusBarTopPx + with(density) { 8.dp.toPx() }
+                val emoPadPx = with(density) { 6.dp.toPx() }
+                for (ch in roster) {
+                    val (emoText, emoAlpha, anchorRect) = if (ch == CompanionCharacter.BAUMAN_BOT) {
+                        Triple(robotSnap.miniEmoticon, robotSnap.miniEmoticonAlpha, robotLayout?.outerRect)
+                    } else {
+                        val cSnap = getCatSnap(ch)
+                        Triple(cSnap.miniEmoticon, cSnap.miniEmoticonAlpha, catLayouts[ch]?.spriteRect)
+                    }
+                    if (emoText.isNullOrBlank() || emoAlpha <= 0.04f || anchorRect == null) continue
+                    key("emo-${ch.name}") {
+                        val approxW = with(density) { (emoText.length * 9 + 18).coerceIn(32, 72).dp.toPx() }
+                        val approxH = with(density) { 24.dp.toPx() }
+                        val bx = (anchorRect.centerX - approxW * 0.5f)
+                            .coerceIn(emoPadPx, (safeRightPx - approxW - emoPadPx).coerceAtLeast(emoPadPx))
+                        val by = (anchorRect.top - approxH - with(density) { 4.dp.toPx() })
+                            .coerceAtLeast(minEmoY)
+                        val isTired = emoText.contains(";;") || emoText.contains("#")
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xE8131722).copy(alpha = (0.90f * emoAlpha).coerceIn(0f, 1f)))
+                                .border(
+                                    width = 0.8.dp,
+                                    color = (if (isTired) Color(0xFF38BDF8) else Color(0xFFFACC15))
+                                        .copy(alpha = (0.75f * emoAlpha).coerceIn(0f, 1f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = emoText,
+                                color = Color.White.copy(alpha = emoAlpha.coerceIn(0f, 1f)),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
             if (voiceUi.sessionState != VoiceSessionState.IDLE && !shouldPause) {
                 val speakerRect: WorldRect = if (activeVoiceCharacter == CompanionCharacter.BAUMAN_BOT && robotLayout != null) {
                     robotLayout.outerRect
@@ -1108,6 +1155,173 @@ fun LauncherCompanionLayer(
                                             }
                                         }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== NEARBY PLACES POPUP CARD (Home-launcher overlay — stays open until dismissed!) =====
+            val nearbyPopup = voiceUi.nearbyPlacesPopup
+            if (nearbyPopup != null && nearbyPopup.items.isNotEmpty() && !shouldPause) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 16.dp)
+                        .widthIn(min = 260.dp, max = 360.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xF511141B))
+                        .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "BAUMAN LOCAL · ${nearbyPopup.regionName}",
+                                    color = Color(0xFFF59E0B),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${nearbyPopup.queryTopic} 추천 ${nearbyPopup.items.size}곳",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .clickable(onClick = onDismissNearbyPlacesPopup)
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text("닫기", color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        nearbyPopup.items.take(4).forEachIndexed { idx, place ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${place.name}",
+                                        color = Color.White,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (place.category.isNotBlank()) {
+                                        Text(
+                                            text = place.category,
+                                            color = Color(0xFFFACC15),
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                val metaLine = listOf(place.distanceHint, place.address)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                if (metaLine.isNotBlank()) {
+                                    Text(
+                                        text = metaLine,
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (place.highlight.isNotBlank()) {
+                                    Text(
+                                        text = place.highlight,
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color(0xFF03C75A).copy(alpha = 0.22f))
+                                            .border(0.7.dp, Color(0xFF03C75A).copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                                            .clickable {
+                                                val q = Uri.encode(place.mapQuery)
+                                                val nmapIntent = Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("nmap://search?query=$q&appname=com.personal.foldbento")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                val launched = runCatching { context.startActivity(nmapIntent); true }.getOrDefault(false)
+                                                if (!launched) {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://map.naver.com/p/search/$q"))
+                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("네이버지도", color = Color(0xFF4ADE80), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(Color(0xFF38BDF8).copy(alpha = 0.18f))
+                                            .border(0.7.dp, Color(0xFF38BDF8).copy(alpha = 0.50f), RoundedCornerShape(7.dp))
+                                            .clickable {
+                                                val q = Uri.encode(place.mapQuery)
+                                                val geoIntent = Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("geo:0,0?q=$q")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                val launched = runCatching { context.startActivity(geoIntent); true }.getOrDefault(false)
+                                                if (!launched) {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$q"))
+                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("구글지도", color = Color(0xFF7DD3FC), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }

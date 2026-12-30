@@ -59,6 +59,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val scheduleQueryEngine = com.personal.foldbento.voice.ScheduleQueryEngine(scheduleDataSource)
     val weatherDataSource = com.personal.foldbento.voice.OpenMeteoWeatherDataSource(application, weatherRepo)
     val weatherQueryEngine = com.personal.foldbento.voice.WeatherQueryEngine(weatherDataSource)
+    val nearbyPlaceQueryEngine = com.personal.foldbento.voice.NearbyPlaceQueryEngine(application, weatherRepo)
     val conversationMemoryStore = com.personal.foldbento.voice.LocalFileConversationMemoryStore(application)
     val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
     val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(
@@ -67,6 +68,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         audioEngine = voiceAudioEngine,
         scope = viewModelScope,
         weatherEngine = weatherQueryEngine,
+        nearbyPlaceEngine = nearbyPlaceQueryEngine,
         memoryStore = conversationMemoryStore
     )
 
@@ -1317,6 +1319,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun rejectPendingCalendarMutation() {
         voiceSessionController.rejectPendingCalendarMutation()
         showToast("캘린더 변경을 취소했습니다")
+    }
+
+    fun dismissNearbyPlacesPopup() {
+        voiceSessionController.dismissNearbyPlacesPopup()
     }
 
     fun clearVoiceConversationMemory() {

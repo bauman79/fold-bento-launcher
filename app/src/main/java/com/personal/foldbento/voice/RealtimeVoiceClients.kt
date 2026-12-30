@@ -29,6 +29,7 @@ data class VoiceSessionConfig(
     val scheduleToolEnabled: Boolean,
     val scheduleWriteToolEnabled: Boolean = false,
     val weatherToolEnabled: Boolean = true,
+    val nearbyPlacesToolEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
     val memoryToolEnabled: Boolean = true
 )
@@ -336,6 +337,16 @@ internal object VoiceToolSchemas {
                 .put("location", JSONObject().put("type", "string").put("description", "장소 (선택)"))
         )
         .put("required", JSONArray(listOf("action", "title")))
+
+    fun nearbyPlacesParametersJson(): JSONObject = JSONObject()
+        .put("type", "object")
+        .put(
+            "properties",
+            JSONObject()
+                .put("query", JSONObject().put("type", "string").put("description", "찾을 장소 종류나 조건 (예: 맛집, 점심 한식, 조용한 카페, 라멘)"))
+                .put("location", JSONObject().put("type", "string").put("description", "특정 지역명 (생략하거나 '여기'면 기기 현재 위치 자동 사용)"))
+        )
+        .put("required", JSONArray(listOf("query")))
 }
 
 /**
@@ -424,6 +435,14 @@ class GeminiLiveClient(
                         .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
                         .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
                         .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
+                )
+            }
+            if (config.nearbyPlacesToolEnabled) {
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", NearbyPlaceQueryEngine.TOOL_NAME)
+                        .put("description", "현재 위치 주변 맛집·카페·식당을 검색해 홈런처 위 팝업 카드로 보여준다.")
+                        .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
                 )
             }
             if (config.memoryToolEnabled) {
@@ -730,6 +749,15 @@ class OpenAiRealtimeClient(
                             .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
                             .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
                             .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
+                    )
+                }
+                if (config.nearbyPlacesToolEnabled) {
+                    toolsArr.put(
+                        JSONObject()
+                            .put("type", "function")
+                            .put("name", NearbyPlaceQueryEngine.TOOL_NAME)
+                            .put("description", "현재 위치 주변 맛집·카페·식당을 검색해 홈런처 위 팝업 카드로 보여준다.")
+                            .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
                     )
                 }
                 if (config.webSearchEnabled) {

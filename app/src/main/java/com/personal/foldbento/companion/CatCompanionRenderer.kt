@@ -70,6 +70,11 @@ fun DrawScope.drawSpriteCat(
         )
     }
 
+    // 1.5. Mini Bauman Matrix trampoline popping in for upward jumps!
+    if (snap.trampolineScale > 0.02f) {
+        drawCatMiniTrampoline(snap, h)
+    }
+
     val usePuppetRig = !reducedMotion && shouldUseArticulatedPhotographicPuppet(snap, outfit)
     val drawn = if (usePuppetRig) {
         drawPhotographicPuppet(snap, outfit, atlas, layout, voiceAmplitude)
@@ -83,6 +88,68 @@ fun DrawScope.drawSpriteCat(
     // Immediate subtle tap reaction cue above the head (visible in all modes)
     drawTapReactionCue(snap, layout, h, reducedMotion)
     return true
+}
+
+private fun DrawScope.drawCatMiniTrampoline(snap: CatFrameSnapshot, h: Float) {
+    val sc = snap.trampolineScale.coerceIn(0f, 1f)
+    val cx = snap.trampolineX
+    val floorY = snap.trampolineY
+    val width = h * 0.78f * sc
+    val ringH = (h * 0.14f * sc).coerceAtLeast(5f)
+    val legH = (h * 0.12f * sc).coerceAtLeast(4f)
+    val topY = floorY - legH
+    val flexPx = snap.trampolineFlex * h * 0.055f * sc
+
+    // Ground contact shadow under trampoline
+    drawOval(
+        color = Color.Black.copy(alpha = 0.24f * sc),
+        topLeft = Offset(cx - width * 0.54f, floorY - ringH * 0.22f),
+        size = Size(width * 1.08f, ringH * 0.5f)
+    )
+
+    // 4 metallic spring legs
+    val legStroke = (h * 0.022f).coerceIn(1.8f, 4.0f)
+    val legOffsets = listOf(-0.38f, -0.14f, 0.14f, 0.38f)
+    legOffsets.forEach { frac ->
+        val lx = cx + width * frac
+        drawLine(
+            color = Color(0xFF64748B).copy(alpha = 0.92f * sc),
+            start = Offset(lx, topY),
+            end = Offset(lx + frac * width * 0.08f, floorY),
+            strokeWidth = legStroke
+        )
+    }
+
+    // Outer charcoal frame ring with Bauman amber rim
+    drawOval(
+        color = Color(0xFF1E293B).copy(alpha = 0.96f * sc),
+        topLeft = Offset(cx - width * 0.5f, topY - ringH * 0.5f),
+        size = Size(width, ringH)
+    )
+    drawOval(
+        color = Color(0xFFF59E0B).copy(alpha = 0.92f * sc),
+        topLeft = Offset(cx - width * 0.5f, topY - ringH * 0.5f),
+        size = Size(width, ringH),
+        style = Stroke(width = (h * 0.024f).coerceIn(1.8f, 4.2f))
+    )
+
+    // Elastic inner jump mat (dips down on crouch, rebounds up on launch!)
+    drawOval(
+        color = Color(0xFF0F172A).copy(alpha = 0.95f * sc),
+        topLeft = Offset(cx - width * 0.39f, topY - ringH * 0.36f + flexPx),
+        size = Size(width * 0.78f, ringH * 0.72f)
+    )
+
+    // Subtle rebound motion ring on takeoff!
+    if (snap.trampolineFlex < -0.15f) {
+        val ringAlpha = ((-snap.trampolineFlex) * 0.55f * sc).coerceIn(0f, 0.65f)
+        drawOval(
+            color = Color(0xFFFACC15).copy(alpha = ringAlpha),
+            topLeft = Offset(cx - width * 0.44f, topY - ringH * 0.65f + flexPx * 1.4f),
+            size = Size(width * 0.88f, ringH * 0.55f),
+            style = Stroke(width = 1.6f)
+        )
+    }
 }
 
 /**
@@ -140,12 +207,16 @@ private fun DrawScope.drawPhotographicPuppet(
     val groundY = layout.groundY
     val mirrorX = layout.selection.mirrorX
 
-    // Compute live 60fps joint angles (degrees, positive = clockwise in right-facing local space!)
+    // Compute live 60fps 2-segment articulated feline joint angles (upper leg + lower knee/paw bend!)
     val t = snap.clock
     val flAngle: Float
     val frAngle: Float
     val blAngle: Float
     val brAngle: Float
+    val flBend: Float
+    val frBend: Float
+    val blBend: Float
+    val brBend: Float
     val tailAngle: Float
     val headAngle: Float
     val bodyPitch: Float
@@ -157,34 +228,51 @@ private fun DrawScope.drawPhotographicPuppet(
 
     when (snap.state) {
         CatBehaviorState.WALK -> {
-            // Distance-synchronized 4-beat feline walk (BL -> FL -> BR -> FR) with smooth ease-in/out & zero foot-slide!
+            // Distance-synchronized 4-beat feline walk (BL -> FL -> BR -> FR) with genuine knee/wrist flexion on swing!
             val p = snap.gaitPhaseRad
             val b = snap.gaitBlend.coerceIn(0f, 1f)
             flAngle = sin(p + PI.toFloat() * 0.5f) * 26f * b
             frAngle = sin(p + PI.toFloat() * 1.5f) * 26f * b
             blAngle = sin(p) * 24f * b
             brAngle = sin(p + PI.toFloat()) * 24f * b
-            flLift = maxOf(0f, cos(p + PI.toFloat() * 0.5f)) * h * 0.042f * b
-            frLift = maxOf(0f, cos(p + PI.toFloat() * 1.5f)) * h * 0.042f * b
-            blLift = maxOf(0f, cos(p)) * h * 0.038f * b
-            brLift = maxOf(0f, cos(p + PI.toFloat())) * h * 0.038f * b
+            val flSwing = maxOf(0f, cos(p + PI.toFloat() * 0.5f))
+            val frSwing = maxOf(0f, cos(p + PI.toFloat() * 1.5f))
+            val blSwing = maxOf(0f, cos(p))
+            val brSwing = maxOf(0f, cos(p + PI.toFloat()))
+            flLift = flSwing * h * 0.042f * b
+            frLift = frSwing * h * 0.042f * b
+            blLift = blSwing * h * 0.038f * b
+            brLift = brSwing * h * 0.038f * b
+            // Front wrists fold back on lift; hind hocks flex forward/back cleanly on stride!
+            flBend = (5f + flSwing * 38f) * b
+            frBend = (5f + frSwing * 38f) * b
+            blBend = (6f + blSwing * 32f) * b
+            brBend = (6f + brSwing * 32f) * b
             tailAngle = sin(p * 0.5f) * 12f * b + sin(t * 2.0f) * 5f + 4f
             headAngle = sin(p) * 2.8f * b + snap.headPitchDeg * 0.25f
             bodyPitch = sin(p) * 1.8f * b
             bodyOffsetY = -(1f - cos(p * 2f)) * 0.5f * h * 0.022f * b
         }
         CatBehaviorState.RUN -> {
-            // Distance-synchronized bounding feline gallop: front pair & hind pair surge smoothly!
+            // Distance-synchronized bounding feline gallop with crisp knee tuck!
             val p = snap.gaitPhaseRad
             val b = snap.gaitBlend.coerceIn(0f, 1f)
             flAngle = (sin(p) * 34f - 5f) * b
             frAngle = (sin(p + 0.35f) * 34f - 5f) * b
             blAngle = (-sin(p) * 36f + 5f) * b
             brAngle = (-sin(p + 0.35f) * 36f + 5f) * b
-            flLift = maxOf(0f, -cos(p)) * h * 0.072f * b
-            frLift = maxOf(0f, -cos(p + 0.35f)) * h * 0.072f * b
-            blLift = maxOf(0f, cos(p)) * h * 0.072f * b
-            brLift = maxOf(0f, cos(p + 0.35f)) * h * 0.072f * b
+            val flSwing = maxOf(0f, -cos(p))
+            val frSwing = maxOf(0f, -cos(p + 0.35f))
+            val blSwing = maxOf(0f, cos(p))
+            val brSwing = maxOf(0f, cos(p + 0.35f))
+            flLift = flSwing * h * 0.072f * b
+            frLift = frSwing * h * 0.072f * b
+            blLift = blSwing * h * 0.072f * b
+            brLift = brSwing * h * 0.072f * b
+            flBend = (8f + flSwing * 46f) * b
+            frBend = (8f + frSwing * 46f) * b
+            blBend = (8f + blSwing * 42f) * b
+            brBend = (8f + brSwing * 42f) * b
             tailAngle = (-18f + sin(p) * 9f) * b
             headAngle = (-sin(p) * 4.5f - 3.5f) * b
             bodyPitch = sin(p) * 7.5f * b
@@ -192,23 +280,33 @@ private fun DrawScope.drawPhotographicPuppet(
         }
         CatBehaviorState.CROUCH_WIGGLE -> {
             val w = sin(t * 18f)
-            flAngle = -18f + w * 4f
-            frAngle = -14f - w * 4f
-            blAngle = 22f + w * 6f
-            brAngle = 18f - w * 6f
+            flAngle = -24f + w * 4f
+            frAngle = -18f - w * 4f
+            blAngle = 26f + w * 6f
+            brAngle = 20f - w * 6f
+            flBend = 48f
+            frBend = 44f
+            blBend = 44f
+            brBend = 40f
             flLift = 0f; frLift = 0f; blLift = 0f; brLift = 0f
             tailAngle = 16f + w * 14f
             headAngle = -12f
             bodyPitch = 7f
-            bodyOffsetY = h * 0.09f
+            bodyOffsetY = h * 0.095f
         }
         CatBehaviorState.JUMP_ARC, CatBehaviorState.DESCEND_JUMP, CatBehaviorState.FALL_RECOVER, CatBehaviorState.MANUAL_DRAG -> {
             val vxMag = abs(snap.velocity.x).coerceAtLeast(h * 0.8f)
             val pitchFromVel = (atan2(snap.velocity.y, vxMag) * 180f / PI.toFloat()).coerceIn(-22f, 22f)
-            flAngle = -36f + sin(t * 9f) * 5f
-            frAngle = -26f - sin(t * 9f) * 5f
-            blAngle = 34f
-            brAngle = 26f
+            val isDescending = snap.state == CatBehaviorState.DESCEND_JUMP || snap.velocity.y > h * 0.35f
+            flAngle = if (isDescending) -44f else -36f + sin(t * 9f) * 5f
+            frAngle = if (isDescending) -36f else -26f - sin(t * 9f) * 5f
+            blAngle = if (isDescending) 38f else 34f
+            brAngle = if (isDescending) 30f else 26f
+            // Tuck paws on ascent, reach front paws forward to cushion landing on leap-down!
+            flBend = if (isDescending) 12f else 42f
+            frBend = if (isDescending) 14f else 38f
+            blBend = if (isDescending) 22f else 36f
+            brBend = if (isDescending) 20f else 32f
             flLift = 0f; frLift = 0f; blLift = 0f; brLift = 0f
             tailAngle = -18f + sin(t * 7f) * 8f
             headAngle = -pitchFromVel * 0.45f - 5f
@@ -221,6 +319,10 @@ private fun DrawScope.drawPhotographicPuppet(
             frAngle = -34f - climb * 12f
             blAngle = 20f - climb * 10f
             brAngle = 12f + climb * 10f
+            flBend = 44f
+            frBend = 40f
+            blBend = 34f
+            brBend = 30f
             flLift = 0f; frLift = 0f; blLift = 0f; brLift = 0f
             tailAngle = 12f + sin(t * 6f) * 10f
             headAngle = -14f
@@ -233,6 +335,10 @@ private fun DrawScope.drawPhotographicPuppet(
             frAngle = -32f * env
             blAngle = 14f * env
             brAngle = 10f * env
+            flBend = 10f * env
+            frBend = 10f * env
+            blBend = 18f * env
+            brBend = 16f * env
             flLift = 0f; frLift = 0f; blLift = 0f; brLift = 0f
             tailAngle = 22f * env
             headAngle = -10f * env
@@ -242,6 +348,7 @@ private fun DrawScope.drawPhotographicPuppet(
         else -> {
             // Side-profile OBSERVE: gentle breathing + lively wagging tail + curious head tilt/look!
             flAngle = 0f; frAngle = 0f; blAngle = 0f; brAngle = 0f
+            flBend = 0f; frBend = 0f; blBend = 0f; brBend = 0f
             flLift = 0f; frLift = 0f; blLift = 0f; brLift = 0f
             tailAngle = sin(t * 2.4f) * 11f
             headAngle = (snap.headPitchDeg * 0.35f + sin(t * 1.4f) * 4.5f).coerceIn(-16f, 14f)
@@ -286,6 +393,71 @@ private fun DrawScope.drawPhotographicPuppet(
         }
     }
 
+    fun drawArticulatedCatLeg(
+        bmp: ImageBitmap,
+        pivotX: Float,
+        pivotY: Float,
+        pivotU: Float,
+        pivotV: Float,
+        upperDeg: Float,
+        bendDeg: Float,
+        splitV: Float = 0.52f,
+        partScale: Float = 1f,
+        colorFilter: ColorFilter? = null
+    ) {
+        if (abs(bendDeg) < 2.0f) {
+            drawPart(bmp, pivotX, pivotY, pivotU, pivotV, upperDeg, partScale, colorFilter)
+            return
+        }
+        val dw = bmp.width * sc * partScale
+        val dh = bmp.height * sc * partScale
+        val overlapV = 0.08f
+        val upperSrcH = ((splitV + overlapV) * bmp.height).roundToInt().coerceIn(1, bmp.height)
+        val upperDstH = (upperSrcH * sc * partScale).roundToInt().coerceAtLeast(1)
+
+        withTransform({
+            translate(left = pivotX, top = pivotY)
+            rotate(degrees = upperDeg, pivot = Offset.Zero)
+        }) {
+            drawImage(
+                image = bmp,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(bmp.width, upperSrcH),
+                dstOffset = IntOffset((-pivotU * dw).roundToInt(), (-pivotV * dh).roundToInt()),
+                dstSize = IntSize(dw.roundToInt().coerceAtLeast(1), upperDstH),
+                filterQuality = FilterQuality.High,
+                colorFilter = colorFilter
+            )
+        }
+
+        val localJx = (0.5f - pivotU) * dw
+        val localJy = (splitV - pivotV) * dh
+        val rad = upperDeg * (Math.PI / 180.0)
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+        val jx = pivotX + localJx * cosA - localJy * sinA
+        val jy = pivotY + localJx * sinA + localJy * cosA
+
+        val lowerSrcTop = ((splitV - overlapV) * bmp.height).roundToInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+        val lowerSrcH = (bmp.height - lowerSrcTop).coerceAtLeast(1)
+        val lowerDstH = (lowerSrcH * sc * partScale).roundToInt().coerceAtLeast(1)
+
+        withTransform({
+            translate(left = jx, top = jy)
+            rotate(degrees = upperDeg + bendDeg, pivot = Offset.Zero)
+        }) {
+            drawImage(
+                image = bmp,
+                srcOffset = IntOffset(0, lowerSrcTop),
+                srcSize = IntSize(bmp.width, lowerSrcH),
+                dstOffset = IntOffset((-0.5f * dw).roundToInt(), (-overlapV * dh).roundToInt()),
+                dstSize = IntSize(dw.roundToInt().coerceAtLeast(1), lowerDstH),
+                filterQuality = FilterQuality.High,
+                colorFilter = colorFilter
+            )
+        }
+    }
+
     withTransform({
         if (mirrorX) {
             scale(scaleX = -1f, scaleY = 1f, pivot = Offset(anchorX, groundY))
@@ -302,24 +474,28 @@ private fun DrawScope.drawPhotographicPuppet(
             deg = tailAngle
         )
 
-        // 2. Far legs (behind torso, subtly depth-shaded so 4 legs read unmistakably!)
-        drawPart(
+        // 2. Far legs (2-segment articulated hind & front legs!)
+        drawArticulatedCatLeg(
             bmp = bmpHind,
             pivotX = torsoCenterX + (rig.legHind.attachX + 0.03f) * rw,
             pivotY = torsoCenterY + (rig.legHind.attachY - 0.01f) * rh - brLift,
             pivotU = rig.legHind.pivotU,
             pivotV = rig.legHind.pivotV,
-            deg = brAngle,
+            upperDeg = brAngle,
+            bendDeg = brBend,
+            splitV = 0.54f,
             partScale = 0.94f,
             colorFilter = farLegFilter
         )
-        drawPart(
+        drawArticulatedCatLeg(
             bmp = bmpFront,
             pivotX = torsoCenterX + (rig.legFront.attachX + 0.03f) * rw,
             pivotY = torsoCenterY + (rig.legFront.attachY - 0.01f) * rh - frLift,
             pivotU = rig.legFront.pivotU,
             pivotV = rig.legFront.pivotV,
-            deg = frAngle,
+            upperDeg = frAngle,
+            bendDeg = frBend,
+            splitV = 0.52f,
             partScale = 0.94f,
             colorFilter = farLegFilter
         )
@@ -367,22 +543,26 @@ private fun DrawScope.drawPhotographicPuppet(
             )
         }
 
-        // 5. Near legs (in front of torso, full crisp photographic texture!)
-        drawPart(
+        // 5. Near legs (2-segment articulated hind & front legs!)
+        drawArticulatedCatLeg(
             bmp = bmpHind,
             pivotX = torsoCenterX + rig.legHind.attachX * rw,
             pivotY = torsoCenterY + rig.legHind.attachY * rh - blLift,
             pivotU = rig.legHind.pivotU,
             pivotV = rig.legHind.pivotV,
-            deg = blAngle
+            upperDeg = blAngle,
+            bendDeg = blBend,
+            splitV = 0.54f
         )
-        drawPart(
+        drawArticulatedCatLeg(
             bmp = bmpFront,
             pivotX = torsoCenterX + rig.legFront.attachX * rw,
             pivotY = torsoCenterY + rig.legFront.attachY * rh - flLift,
             pivotU = rig.legFront.pivotU,
             pivotV = rig.legFront.pivotV,
-            deg = flAngle
+            upperDeg = flAngle,
+            bendDeg = flBend,
+            splitV = 0.52f
         )
 
         // 6. Real photographic Head (pivots naturally at the neck with nod, tilt, & blink!)

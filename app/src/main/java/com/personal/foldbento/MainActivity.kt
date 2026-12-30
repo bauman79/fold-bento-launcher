@@ -1729,7 +1729,8 @@ private fun LauncherRootScreen(
                     onVoiceToggleMute = { viewModel.toggleVoiceMute() },
                     onVoiceStop = { viewModel.stopVoiceConversation("manual_stop") },
                     onApproveCalendarMutation = { viewModel.approvePendingCalendarMutation() },
-                    onRejectCalendarMutation = { viewModel.rejectPendingCalendarMutation() }
+                    onRejectCalendarMutation = { viewModel.rejectPendingCalendarMutation() },
+                    onDismissNearbyPlacesPopup = { viewModel.dismissNearbyPlacesPopup() }
                 )
             }
 

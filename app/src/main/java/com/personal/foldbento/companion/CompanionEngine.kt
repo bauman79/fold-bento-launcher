@@ -131,6 +131,14 @@ class CompanionEngine(initialSeed: Long = 20261229L) {
     private var touchAttentionTimer: Float = 0f
     private var activeReactionLabel: String = ""
 
+    // Situational & occasional ambient mini emoticon speech bubble (e.g. "><", "ㅡㅡ;;", "♪", "zZ")
+    private var emoticonText: String? = null
+    private var emoticonRemainingSec: Float = 0f
+    private var emoticonDurationSec: Float = 2.0f
+    private var emoticonAmbientCooldownSec: Float = 8.0f
+    private var lastEmoticonState: CompanionBehaviorState = CompanionBehaviorState.OBSERVE
+    private var ladderTiredTriggeredForClimb: Boolean = false
+
     // Solved 2-bone IK limbs & contact error metric
     private var leftArm = LimbIKState()
     private var rightArm = LimbIKState()
@@ -631,6 +639,50 @@ class CompanionEngine(initialSeed: Long = 20261229L) {
         }
         val targetGaitBlend = if (isWalkingState && isGrounded && stepDx > 0.12f) 1f else 0f
         gaitBlend = expSmooth(gaitBlend, targetGaitBlend, if (targetGaitBlend > 0.5f) 11f else 9f, dt)
+
+        // ===== SITUATIONAL & AMBIENT MINI EMOTICON BUBBLE =====
+        if (emoticonRemainingSec > 0f) {
+            emoticonRemainingSec = max(0f, emoticonRemainingSec - dt)
+            if (emoticonRemainingSec <= 0f) emoticonText = null
+        }
+        emoticonAmbientCooldownSec = max(0f, emoticonAmbientCooldownSec - dt)
+        if (state != CompanionBehaviorState.CLIMB_SIDE) {
+            ladderTiredTriggeredForClimb = false
+        }
+        if (state != lastEmoticonState) {
+            lastEmoticonState = state
+            when (state) {
+                CompanionBehaviorState.MANUAL_HEAD_REACT -> showRobotEmoticon(if (rng.nextBoolean()) "><" else "♥", 1.7f)
+                CompanionBehaviorState.MANUAL_BELLY_REACT -> showRobotEmoticon(if (rng.nextBoolean()) "ㅡㅡ#" else ">_<", 1.7f)
+                CompanionBehaviorState.MANTLE_UP -> showRobotEmoticon(if (rng.nextBoolean()) "><" else "^▽^", 1.7f)
+                CompanionBehaviorState.DESCEND_HOP -> showRobotEmoticon("!!", 1.1f)
+                CompanionBehaviorState.DOZE_REST -> showRobotEmoticon("zZ", 2.4f)
+                else -> Unit
+            }
+        }
+        val activeClimbRoute = activeRoute
+        if (state == CompanionBehaviorState.CLIMB_SIDE && activeClimbRoute != null && !ladderTiredTriggeredForClimb) {
+            val routeFloorY = activeClimbRoute.ledgeTopY + activeClimbRoute.climbHeightPx
+            val climbSpan = max(activeClimbRoute.climbHeightPx, hPx * 0.4f)
+            val climbProg = ((routeFloorY - pelvis.y) / climbSpan).coerceIn(0f, 1f)
+            if (climbProg >= 0.46f) {
+                ladderTiredTriggeredForClimb = true
+                showRobotEmoticon(if (rng.nextBoolean()) "ㅡㅡ;;" else "헉;;", 2.1f)
+            }
+        }
+        if (emoticonRemainingSec <= 0f && emoticonAmbientCooldownSec <= 0f && !voiceState.isActive) {
+            val ambientPool = when (state) {
+                CompanionBehaviorState.DOZE_REST -> listOf("zZ", "~_~")
+                CompanionBehaviorState.SIT_PERCH -> listOf("♪", "•_•", "^▽^", "~_~")
+                CompanionBehaviorState.APPROACH -> listOf("♪", "><", "•_•")
+                CompanionBehaviorState.OBSERVE -> listOf("•_•?", "><", "♪", "~_~")
+                else -> emptyList()
+            }
+            if (ambientPool.isNotEmpty()) {
+                showRobotEmoticon(ambientPool[rng.nextInt(ambientPool.size)], 2.1f)
+                emoticonAmbientCooldownSec = 11f + rng.nextFloat() * 11f
+            }
+        }
 
         // ===== SEQUENTIAL TURN CHAIN (Gaze -> Head -> Shoulders -> Pelvis, Spec Section 5) =====
         val desiredHeadYaw = computeDesiredHeadYaw()
@@ -1673,8 +1725,58 @@ class CompanionEngine(initialSeed: Long = 20261229L) {
             },
             walkPhaseRad = walkPhaseRad,
             gaitBlend = gaitBlend,
+            ladderStage = computeLadderStage(),
+            ladderProgress = computeLadderProgress(hPx),
+            ladderX = activeRoute?.let { it.wallX + it.climbSide * hPx * 0.08f } ?: pelvis.x,
+            ladderBottomY = activeRoute?.let { it.ledgeTopY + it.climbHeightPx } ?: (pelvis.y + CompanionRigSpec.PELVIS_FROM_SOLE_H * hPx),
+            ladderTopY = activeRoute?.ledgeTopY ?: (pelvis.y - hPx),
+            ladderTired = state == CompanionBehaviorState.CLIMB_SIDE && computeLadderProgress(hPx) in 0.45f..0.85f,
+            miniEmoticon = emoticonText,
+            miniEmoticonAlpha = computeRobotEmoticonAlpha(),
             clock = clock
         )
+    }
+
+    private fun showRobotEmoticon(text: String, durationSec: Float) {
+        emoticonText = text
+        emoticonDurationSec = durationSec.coerceAtLeast(0.5f)
+        emoticonRemainingSec = emoticonDurationSec
+    }
+
+    private fun computeRobotEmoticonAlpha(): Float {
+        if (emoticonText.isNullOrBlank() || emoticonRemainingSec <= 0f) return 0f
+        val elapsed = (emoticonDurationSec - emoticonRemainingSec).coerceAtLeast(0f)
+        val fadeIn = (elapsed / 0.18f).coerceIn(0f, 1f)
+        val fadeOut = (emoticonRemainingSec / 0.28f).coerceIn(0f, 1f)
+        return min(fadeIn, fadeOut)
+    }
+
+    private fun computeLadderStage(): RobotLadderStage {
+        if (activeRoute == null) return RobotLadderStage.NONE
+        return when (state) {
+            CompanionBehaviorState.CROUCH -> RobotLadderStage.PULL_OUT
+            CompanionBehaviorState.JUMP_TO_WALL,
+            CompanionBehaviorState.CLIMB_SIDE,
+            CompanionBehaviorState.HANG_EDGE -> RobotLadderStage.CLIMBING
+            CompanionBehaviorState.MANTLE_UP -> RobotLadderStage.STOW_BACK
+            else -> RobotLadderStage.NONE
+        }
+    }
+
+    private fun computeLadderProgress(hPx: Float): Float {
+        val route = activeRoute ?: return 0f
+        return when (state) {
+            CompanionBehaviorState.CROUCH -> (stateElapsed / max(stateDuration, 0.35f)).coerceIn(0f, 1f)
+            CompanionBehaviorState.JUMP_TO_WALL,
+            CompanionBehaviorState.CLIMB_SIDE,
+            CompanionBehaviorState.HANG_EDGE -> {
+                val routeFloorY = route.ledgeTopY + route.climbHeightPx
+                val span = max(route.climbHeightPx, hPx * 0.4f)
+                ((routeFloorY - pelvis.y) / span).coerceIn(0f, 1f)
+            }
+            CompanionBehaviorState.MANTLE_UP -> (stateElapsed / max(stateDuration, 0.4f)).coerceIn(0f, 1f)
+            else -> 0f
+        }
     }
 
     private fun computeDesiredHeadYaw(): Float {
