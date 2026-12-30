@@ -84,6 +84,9 @@ object VoiceConnectionVerifier {
     }
 
     fun verify(provider: VoiceProvider, apiKey: String): Pair<VoiceConnectionStatus, String> {
+        if (provider == VoiceProvider.LOCAL_GEMMA) {
+            return VoiceConnectionStatus.READY to "로컬 AI (Gemma 3n)는 API 키가 필요 없습니다."
+        }
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) return VoiceConnectionStatus.UNREGISTERED to "API 키가 입력되지 않았습니다."
 
@@ -98,6 +101,7 @@ object VoiceConnectionVerifier {
                 .header("Authorization", "Bearer $trimmed")
                 .get()
                 .build()
+            VoiceProvider.LOCAL_GEMMA -> return VoiceConnectionStatus.READY to "로컬 AI"
         }
 
         return runCatching {

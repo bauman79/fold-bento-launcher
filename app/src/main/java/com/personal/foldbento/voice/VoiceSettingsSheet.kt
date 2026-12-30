@@ -70,10 +70,13 @@ fun VoiceSettingsBottomSheet(
     visibleCalendars: List<DeviceCalendarInfo>,
     verifyFeedback: String?,
     memoryCount: Int = 0,
+    localModelImportProgress: Float? = null,
     onUpdateSettings: ((VoiceSettings) -> VoiceSettings) -> Unit,
     onSaveApiKey: (VoiceProvider, String) -> Unit,
     onDeleteApiKey: (VoiceProvider) -> Unit,
     onVerifyConnection: (VoiceProvider, String) -> Unit,
+    onPickLocalModelFile: () -> Unit = {},
+    onDeleteLocalModel: () -> Unit = {},
     onRequestMicPermission: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onRefreshCalendars: () -> Unit,
@@ -264,10 +267,28 @@ fun VoiceSettingsBottomSheet(
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            val localValidation = remember(settings.localModelPath) {
+                                LocalModelStorage.validateModelFile(settings.localModelPath)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 VoiceProvider.entries.forEach { p ->
                                     val active = settings.provider == p
-                                    val pHasKey = remember(p, keyVersion) { hasKeyForProvider(p) }
+                                    val pReady = if (p == VoiceProvider.LOCAL_GEMMA) {
+                                        localValidation.isValid
+                                    } else {
+                                        remember(p, keyVersion) { hasKeyForProvider(p) }
+                                    }
+                                    val title = when (p) {
+                                        VoiceProvider.GEMINI_LIVE -> "Gemini Live"
+                                        VoiceProvider.OPENAI_REALTIME -> "GPT Realtime"
+                                        VoiceProvider.LOCAL_GEMMA -> "로컬 Gemma 3n"
+                                    }
+                                    val sub = when {
+                                        p == VoiceProvider.LOCAL_GEMMA && pReady -> "모델 준비됨"
+                                        p == VoiceProvider.LOCAL_GEMMA -> "무료 · 파일 선택"
+                                        pReady -> "키 등록됨"
+                                        else -> "미등록"
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -275,58 +296,146 @@ fun VoiceSettingsBottomSheet(
                                             .background(if (active) colors.darkCard else colors.surfaceAlt)
                                             .border(1.dp, if (active) colors.accent else borderCol, RoundedCornerShape(11.dp))
                                             .clickable { onUpdateSettings { it.copy(provider = p) } }
-                                            .padding(vertical = 8.dp),
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
-                                                text = if (p == VoiceProvider.GEMINI_LIVE) "Gemini Live" else "GPT Realtime",
+                                                text = title,
                                                 color = if (active) colors.darkCardFg else colors.ink,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
                                             )
                                             Text(
-                                                text = if (pHasKey) "키 등록됨" else "미등록",
+                                                text = sub,
                                                 color = if (active) colors.darkCardFg.copy(alpha = 0.72f) else colors.muted,
-                                                fontSize = 10.sp
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            OutlinedTextField(
-                                value = apiKeyDraft,
-                                onValueChange = { apiKeyDraft = it },
-                                label = { Text(if (hasActiveKey) "새 API 키 (교체 시)" else "${activeProvider.displayName} API 키", fontSize = 12.sp) },
-                                placeholder = { Text(if (hasActiveKey) "•••••••• (등록됨)" else "API 키 붙여넣기", fontSize = 12.sp) },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (activeProvider == VoiceProvider.LOCAL_GEMMA) {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(colors.surfaceAlt)
+                                        .border(1.dp, borderCol, RoundedCornerShape(11.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "API 키 없이 0원으로 동작 · 캘린더/할일/기기제어/날씨/무료 웹검색 지원",
+                                        color = colors.accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 15.sp
+                                    )
+                                    Text(
+                                        text = if (localValidation.isValid) {
+                                            "연결된 모델: ${settings.localModelName.ifBlank { localValidation.fileName }} (${LocalModelStorage.formatSize(localValidation.sizeBytes)})"
+                                        } else {
+                                            "1) 아래 버튼에서 Gemma 3n (.task / .litertlm) 파일을 폰에 다운받은 뒤\n2) '모델 파일 선택'으로 한 번만 지정하면 됩니다."
+                                        },
+                                        color = colors.ink,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(
-                                    onClick = {
-                                        if (apiKeyDraft.isNotBlank()) {
-                                            onSaveApiKey(activeProvider, apiKeyDraft)
-                                            apiKeyDraft = ""
+                                    if (localModelImportProgress != null) {
+                                        val pct = (localModelImportProgress * 100f).toInt().coerceIn(0, 100)
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("모델 파일 복사 중... $pct%", color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                progress = { localModelImportProgress.coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
                                         }
-                                    },
-                                    enabled = apiKeyDraft.isNotBlank(),
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentFg)
-                                ) { Text(if (hasActiveKey) "키 교체" else "키 적용", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                                OutlinedButton(
-                                    onClick = { onVerifyConnection(activeProvider, apiKeyDraft) },
-                                    enabled = apiKeyDraft.isNotBlank() || hasActiveKey,
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("연결 확인", fontSize = 12.sp) }
-                            }
+                                    }
 
-                            if (!verifyFeedback.isNullOrBlank()) {
-                                Text(verifyFeedback, color = statusColor, fontSize = 11.sp, lineHeight = 15.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    ctx.startActivity(
+                                                        android.content.Intent(
+                                                            android.content.Intent.ACTION_VIEW,
+                                                            android.net.Uri.parse(LocalModelStorage.GEMMA_3N_E2B_URL)
+                                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Gemma 3n 받기", fontSize = 11.5.sp) }
+                                        Button(
+                                            onClick = onPickLocalModelFile,
+                                            enabled = localModelImportProgress == null,
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentFg)
+                                        ) { Text("모델 파일 선택", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                    }
+
+                                    if (localValidation.isValid) {
+                                        OutlinedButton(
+                                            onClick = onDeleteLocalModel,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("연결된 로컬 모델 삭제", fontSize = 11.sp) }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("주변 맛집만 Gemini API 보조 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("끄면 API 호출 0회 (완전 무료)", color = colors.muted, fontSize = 10.sp)
+                                        }
+                                        Switch(
+                                            checked = settings.localUseGeminiSearchAssist,
+                                            onCheckedChange = { on -> onUpdateSettings { it.copy(localUseGeminiSearchAssist = on) } }
+                                        )
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = apiKeyDraft,
+                                    onValueChange = { apiKeyDraft = it },
+                                    label = { Text(if (hasActiveKey) "새 API 키 (교체 시)" else "${activeProvider.displayName} API 키", fontSize = 12.sp) },
+                                    placeholder = { Text(if (hasActiveKey) "•••••••• (등록됨)" else "API 키 붙여넣기", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = {
+                                            if (apiKeyDraft.isNotBlank()) {
+                                                onSaveApiKey(activeProvider, apiKeyDraft)
+                                                apiKeyDraft = ""
+                                            }
+                                        },
+                                        enabled = apiKeyDraft.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentFg)
+                                    ) { Text(if (hasActiveKey) "키 교체" else "키 적용", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
+                                        onClick = { onVerifyConnection(activeProvider, apiKeyDraft) },
+                                        enabled = apiKeyDraft.isNotBlank() || hasActiveKey,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("연결 확인", fontSize = 12.sp) }
+                                }
+
+                                if (!verifyFeedback.isNullOrBlank()) {
+                                    Text(verifyFeedback, color = statusColor, fontSize = 11.sp, lineHeight = 15.sp)
+                                }
                             }
                         }
 
@@ -341,29 +450,37 @@ fun VoiceSettingsBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text("목소리 · 스피커 출력", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            val voices = if (activeProvider == VoiceProvider.GEMINI_LIVE) {
-                                listOf("Kore", "Aoede", "Puck", "Charon")
+                            if (activeProvider == VoiceProvider.LOCAL_GEMMA) {
+                                Text(
+                                    text = "로컬 AI 모드는 기기 내장 한국어 TTS 목소리로 응답합니다.",
+                                    color = colors.muted,
+                                    fontSize = 11.sp
+                                )
                             } else {
-                                listOf("alloy", "coral", "shimmer", "verse")
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                voices.forEach { voice ->
-                                    val active = settings.activeVoice() == voice
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(if (active) colors.darkCard else colors.surfaceAlt)
-                                            .border(1.dp, if (active) colors.accent else borderCol, RoundedCornerShape(9.dp))
-                                            .clickable {
-                                                onUpdateSettings {
-                                                    if (activeProvider == VoiceProvider.GEMINI_LIVE) it.copy(geminiVoice = voice)
-                                                    else it.copy(openAiVoice = voice)
+                                val voices = if (activeProvider == VoiceProvider.GEMINI_LIVE) {
+                                    listOf("Kore", "Aoede", "Puck", "Charon")
+                                } else {
+                                    listOf("alloy", "coral", "shimmer", "verse")
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    voices.forEach { voice ->
+                                        val active = settings.activeVoice() == voice
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (active) colors.darkCard else colors.surfaceAlt)
+                                                .border(1.dp, if (active) colors.accent else borderCol, RoundedCornerShape(9.dp))
+                                                .clickable {
+                                                    onUpdateSettings {
+                                                        if (activeProvider == VoiceProvider.GEMINI_LIVE) it.copy(geminiVoice = voice)
+                                                        else it.copy(openAiVoice = voice)
+                                                    }
                                                 }
-                                            }
-                                            .padding(vertical = 7.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) { Text(voice, color = if (active) colors.darkCardFg else colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) { Text(voice, color = if (active) colors.darkCardFg else colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                    }
                                 }
                             }
 

@@ -31,10 +31,21 @@ enum class VoiceProvider(
         defaultVoice = "marin",
         inputSampleRateHz = 24_000,
         outputSampleRateHz = 24_000
+    ),
+    LOCAL_GEMMA(
+        displayName = "로컬 AI (Gemma 3n · 무료)",
+        defaultModel = "gemma-3n-E2B-it-int4",
+        supportedVoices = listOf("기기 한국어 TTS"),
+        defaultVoice = "기기 한국어 TTS",
+        inputSampleRateHz = 16_000,
+        outputSampleRateHz = 24_000
     );
 
     fun voiceOrDefault(selected: String): String =
         if (selected in supportedVoices) selected else defaultVoice
+
+    val isLocalOnDevice: Boolean
+        get() = this == LOCAL_GEMMA
 }
 
 @Serializable
@@ -119,6 +130,9 @@ data class VoiceSettings(
     val openAiModel: String = VoiceProvider.OPENAI_REALTIME.defaultModel,
     val geminiVoice: String = VoiceProvider.GEMINI_LIVE.defaultVoice,
     val openAiVoice: String = VoiceProvider.OPENAI_REALTIME.defaultVoice,
+    val localModelPath: String = "",                 // Absolute path to imported Gemma 3n .task / .litertlm file
+    val localModelName: String = "",                 // Display filename of the imported local model
+    val localUseGeminiSearchAssist: Boolean = false, // Default OFF (0 cost): optional Gemini search assist for nearby places/complex queries
     val scheduleReadEnabled: Boolean = false,
     val scheduleWriteEnabled: Boolean = false,
     val selectedCalendarIds: List<Long> = emptyList(),
@@ -137,11 +151,13 @@ data class VoiceSettings(
     fun activeVoice(): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> provider.voiceOrDefault(geminiVoice)
         VoiceProvider.OPENAI_REALTIME -> provider.voiceOrDefault(openAiVoice)
+        VoiceProvider.LOCAL_GEMMA -> VoiceProvider.LOCAL_GEMMA.defaultVoice
     }
 
     fun activeModel(): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> geminiModel.ifBlank { VoiceProvider.GEMINI_LIVE.defaultModel }
         VoiceProvider.OPENAI_REALTIME -> openAiModel.ifBlank { VoiceProvider.OPENAI_REALTIME.defaultModel }
+        VoiceProvider.LOCAL_GEMMA -> localModelName.ifBlank { VoiceProvider.LOCAL_GEMMA.defaultModel }
     }
 }
 

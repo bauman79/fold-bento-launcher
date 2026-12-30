@@ -232,6 +232,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickLocalModelLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLocalModelUri(uri)
+        }
+    }
+
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             viewModel.reloadInstalledApps()
@@ -377,6 +385,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onImportBackup = {
                         importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                    onPickLocalModelFile = {
+                        pickLocalModelLauncher.launch(arrayOf("*/*"))
                     },
                     onOpenHomeSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
@@ -756,6 +767,7 @@ private fun LauncherRootScreen(
     onStartWidgetPick: (AppWidgetProviderInfo, FoldMode, String) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onPickLocalModelFile: () -> Unit = {},
     onOpenHomeSettings: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -1970,6 +1982,7 @@ private fun LauncherRootScreen(
     }
 
     if (showVoiceSettingsSheet) {
+        val localModelImportProgress by viewModel.localModelImportProgress.collectAsState()
         com.personal.foldbento.voice.VoiceSettingsBottomSheet(
             settings = state.voiceSettings,
             companionEnabled = state.companionEnabled,
@@ -1982,10 +1995,13 @@ private fun LauncherRootScreen(
             visibleCalendars = visibleCalendars,
             verifyFeedback = voiceVerifyFeedback,
             memoryCount = voiceMemoryCount,
+            localModelImportProgress = localModelImportProgress,
             onUpdateSettings = { viewModel.updateVoiceSettings(it) },
             onSaveApiKey = { provider, key -> viewModel.saveVoiceApiKey(provider, key) },
             onDeleteApiKey = { provider -> viewModel.deleteVoiceApiKey(provider) },
             onVerifyConnection = { provider, draft -> viewModel.verifyVoiceConnection(provider, draft) },
+            onPickLocalModelFile = onPickLocalModelFile,
+            onDeleteLocalModel = { viewModel.deleteLocalModel() },
             onRequestMicPermission = onRequestMicPermission,
             onRequestCalendarPermission = onRequestCalendarPermission,
             onRefreshCalendars = { viewModel.refreshVisibleDeviceCalendars() },

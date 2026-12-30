@@ -38,6 +38,11 @@
     volatile <fields>;
 }
 
+# MediaPipe Tasks GenAI (on-device Gemma 3n JNI bindings)
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**
+
 # Preserve clean stack traces if anything ever logs
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable

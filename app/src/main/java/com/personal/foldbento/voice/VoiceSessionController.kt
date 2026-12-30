@@ -28,6 +28,8 @@ class VoiceSessionController(
     private val weatherEngine: WeatherQueryEngine? = null,
     private val nearbyPlaceEngine: NearbyPlaceQueryEngine? = null,
     private val deviceControlEngine: DeviceControlEngine? = null,
+    private val localLlmRunner: LocalLlmRunner? = null,
+    private val localSpeechRecognizer: AndroidKoreanSpeechRecognizer? = null,
     private val memoryStore: ConversationMemoryRepository? = null,
     private val webSearchRunner: (String, String) -> WebSearchResult = { apiKey, query ->
         OpenAiWebSearchRunner.search(apiKey, query)
@@ -36,6 +38,7 @@ class VoiceSessionController(
         when (provider) {
             VoiceProvider.GEMINI_LIVE -> GeminiLiveClient()
             VoiceProvider.OPENAI_REALTIME -> OpenAiRealtimeClient()
+            VoiceProvider.LOCAL_GEMMA -> GeminiLiveClient() // Unused in local mode
         }
     },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -58,7 +61,8 @@ class VoiceSessionController(
     private val _providerStatuses = MutableStateFlow(
         mapOf(
             VoiceProvider.GEMINI_LIVE to VoiceConnectionStatus.UNREGISTERED,
-            VoiceProvider.OPENAI_REALTIME to VoiceConnectionStatus.UNREGISTERED
+            VoiceProvider.OPENAI_REALTIME to VoiceConnectionStatus.UNREGISTERED,
+            VoiceProvider.LOCAL_GEMMA to VoiceConnectionStatus.UNREGISTERED
         )
     )
     val providerStatuses: StateFlow<Map<VoiceProvider, VoiceConnectionStatus>> = _providerStatuses.asStateFlow()
@@ -138,6 +142,9 @@ class VoiceSessionController(
 
     fun isReadyForDoubleTap(settings: VoiceSettings): Boolean {
         if (!settings.enabled) return false
+        if (settings.provider == VoiceProvider.LOCAL_GEMMA) {
+            return LocalModelStorage.validateModelFile(settings.localModelPath).isValid
+        }
         if (!keyStore.hasKey(settings.provider)) return false
         if (settings.provider in authBlockedProviders) return false
         return true
@@ -191,6 +198,11 @@ class VoiceSessionController(
     private fun startSessionInternal(settings: VoiceSettings, characterName: String): Boolean {
         if (!settings.enabled) return false
         val provider = settings.provider
+
+        if (provider == VoiceProvider.LOCAL_GEMMA) {
+            return startLocalGemmaSession(settings, characterName)
+        }
+
         val apiKey = keyStore.getKey(provider)
         if (apiKey.isNullOrBlank()) return false
 
@@ -308,6 +320,7 @@ class VoiceSessionController(
         runCatching { activeClient?.close() }
         activeClient = null
         activeApiKey = ""
+        localSpeechRecognizer?.stop()
         audioEngine.stopAll()
         scheduleEngine.resetSessionMemory()
         weatherEngine?.resetSessionMemory()
@@ -315,6 +328,7 @@ class VoiceSessionController(
         currentUserTranscript.clear()
         currentAssistantTranscript.clear()
         currentTurnUsedPrivateSchedule = false
+        scheduleLocalModelIdleUnload()
         val preservedPopup = _uiState.value.nearbyPlacesPopup
         _uiState.value = VoiceUiSnapshot(
             sessionState = VoiceSessionState.IDLE,
@@ -751,6 +765,281 @@ class VoiceSessionController(
             delay(maxMs)
             if (sessionId == sessionSeq.get()) {
                 stopSession("max_session_timeout")
+            }
+        }
+    }
+
+    // ===== ON-DEVICE LOCAL AI (GEMMA 3n · ZERO API KEY) VOICE LOOP =====
+
+    private var localUnloadJob: Job? = null
+    private var localCharacterName: String = "동반자"
+
+    fun unloadLocalModelNow() {
+        localUnloadJob?.cancel()
+        localUnloadJob = null
+        localLlmRunner?.unload()
+    }
+
+    private fun scheduleLocalModelIdleUnload() {
+        if (localLlmRunner == null) return
+        localUnloadJob?.cancel()
+        localUnloadJob = scope.launch(ioDispatcher) {
+            delay(120_000L) // Free RAM/GPU after 2 minutes of idle
+            if (!_uiState.value.sessionState.isActive) {
+                localLlmRunner.unload()
+            }
+        }
+    }
+
+    private fun startLocalGemmaSession(settings: VoiceSettings, characterName: String): Boolean {
+        val validation = LocalModelStorage.validateModelFile(settings.localModelPath)
+        if (!validation.isValid) {
+            _uiState.value = VoiceUiSnapshot(
+                sessionState = VoiceSessionState.ERROR,
+                activeProvider = VoiceProvider.LOCAL_GEMMA,
+                errorText = validation.errorMessage
+            )
+            return false
+        }
+        val runner = localLlmRunner
+        if (runner == null) {
+            _uiState.value = VoiceUiSnapshot(
+                sessionState = VoiceSessionState.ERROR,
+                activeProvider = VoiceProvider.LOCAL_GEMMA,
+                errorText = "로컬 AI 엔진을 초기화할 수 없습니다."
+            )
+            return false
+        }
+        if (!audioEngine.hasRecordPermission()) {
+            _uiState.value = VoiceUiSnapshot(
+                sessionState = VoiceSessionState.ERROR,
+                activeProvider = VoiceProvider.LOCAL_GEMMA,
+                errorText = "마이크 권한이 필요합니다. 설정에서 허용해 주세요."
+            )
+            return false
+        }
+
+        val sid = sessionSeq.incrementAndGet()
+        turnSeq.incrementAndGet()
+        localUnloadJob?.cancel()
+        localUnloadJob = null
+        activeSettings = settings
+        localCharacterName = characterName
+        audioEngine.setOutputGain(settings.outputGain)
+
+        _uiState.value = VoiceUiSnapshot(
+            sessionState = VoiceSessionState.CONNECTING,
+            activeProvider = VoiceProvider.LOCAL_GEMMA,
+            subtitleText = "로컬 Gemma 3n 불러오는 중...",
+            nearbyPlacesPopup = _uiState.value.nearbyPlacesPopup,
+            sessionId = sid
+        )
+        startMaxSessionTimer(sid, settings.maxSessionSec)
+
+        scope.launch(ioDispatcher) {
+            val loaded = runner.ensureLoaded(settings.localModelPath)
+            if (sid != sessionSeq.get()) return@launch
+            if (loaded.isFailure) {
+                val msg = loaded.exceptionOrNull()?.message ?: "로컬 모델 로드에 실패했습니다."
+                _uiState.value = VoiceUiSnapshot(
+                    sessionState = VoiceSessionState.ERROR,
+                    activeProvider = VoiceProvider.LOCAL_GEMMA,
+                    errorText = msg,
+                    sessionId = sid
+                )
+                return@launch
+            }
+            listenNextLocalTurn(sid)
+        }
+        return true
+    }
+
+    private fun listenNextLocalTurn(sessionId: Long) {
+        if (sessionId != sessionSeq.get()) return
+        val sr = localSpeechRecognizer
+        if (sr == null) {
+            _uiState.value = _uiState.value.copy(
+                sessionState = VoiceSessionState.ERROR,
+                errorText = "기기 음성인식 서비스를 사용할 수 없습니다."
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            sessionState = VoiceSessionState.LISTENING,
+            isMicLive = true,
+            amplitude = 0f,
+            subtitleText = "말씀해 주세요 (로컬 AI)..."
+        )
+        resetIdleTimer(sessionId)
+
+        sr.startListening(
+            onPartial = { partial ->
+                if (sessionId == sessionSeq.get()) {
+                    _uiState.value = _uiState.value.copy(subtitleText = partial.take(100))
+                }
+            },
+            onRms = { amp ->
+                if (sessionId == sessionSeq.get() && _uiState.value.sessionState == VoiceSessionState.LISTENING) {
+                    _uiState.value = _uiState.value.copy(amplitude = amp)
+                }
+            },
+            onFinalResult = { utterance ->
+                if (sessionId != sessionSeq.get()) return@startListening
+                idleTimeoutJob?.cancel()
+                handleLocalUtterance(sessionId, utterance)
+            },
+            onError = { _ ->
+                if (sessionId != sessionSeq.get()) return@startListening
+                // On silence/no-match, softly close session so mic never loops endlessly
+                stopSession("local_stt_idle")
+            }
+        )
+    }
+
+    private fun handleLocalUtterance(sessionId: Long, utterance: String) {
+        val clean = utterance.trim()
+        val compact = clean.replace(" ", "")
+        if (STOP_PHRASES.any { clean.contains(it) }) {
+            stopSession("local_stop_phrase")
+            return
+        }
+        if (activeSettings.conversationMemoryEnabled && memoryStore != null && MEMORY_CLEAR_ALL_PHRASES.any { compact.contains(it) }) {
+            val removed = clearAllConversationMemory()
+            speakLocalAndContinue(sessionId, clean, "저장된 대화 기억 ${removed}건을 모두 지웠습니다.", saveMemory = false)
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            sessionState = VoiceSessionState.THINKING,
+            isMicLive = false,
+            amplitude = 0f,
+            subtitleText = "로컬 AI 생각하는 중..."
+        )
+
+        val settings = activeSettings
+        scope.launch(ioDispatcher) {
+            if (sessionId != sessionSeq.get()) return@launch
+            val routed = LocalIntentRouter.route(clean)
+            var contextHint = ""
+            var grounding: VoiceGroundingInfo? = null
+            var directReply: String? = null
+            var usedPrivateSchedule = false
+
+            when (routed) {
+                is LocalRoutedIntent.DeviceControl -> {
+                    val resStr = deviceControlEngine?.executeToolCall(routed.argsJson).orEmpty()
+                    val obj = runCatching { JSONObject(resStr) }.getOrNull()
+                    if (obj != null && obj.has("pending_todo_count")) {
+                        // Daily briefing payload -> let Gemma 3n summarize naturally!
+                        contextHint = "오늘 브리핑 데이터: $resStr"
+                    } else {
+                        directReply = obj?.optString("message", "").orEmpty().ifBlank { "요청을 처리했습니다." }
+                    }
+                }
+                is LocalRoutedIntent.ScheduleQuery -> {
+                    usedPrivateSchedule = true
+                    if (!settings.scheduleReadEnabled) {
+                        directReply = "일정 읽기 설정이 꺼져 있습니다. 음성 AI 설정에서 켜 주세요."
+                    } else {
+                        val res = scheduleEngine.executeToolCall("local", ScheduleQueryArgs(day = routed.day), settings)
+                        directReply = res.localSpokenText.ifBlank { "해당 날짜에 등록된 일정이 없습니다." }
+                    }
+                }
+                is LocalRoutedIntent.WeatherQuery -> {
+                    _uiState.value = _uiState.value.copy(
+                        sessionState = VoiceSessionState.WEATHER_CHECKING,
+                        subtitleText = "날씨 확인 중..."
+                    )
+                    val wRes = weatherEngine?.executeToolCall(WeatherQueryArgs(location = routed.region), settings)
+                    if (wRes != null) {
+                        grounding = wRes.grounding
+                        contextHint = "실시간 Open-Meteo 날씨 예보 JSON: ${wRes.payloadJson}"
+                    }
+                }
+                is LocalRoutedIntent.NearbyPlaces -> {
+                    _uiState.value = _uiState.value.copy(
+                        sessionState = VoiceSessionState.SEARCHING,
+                        subtitleText = "주변 장소 찾는 중..."
+                    )
+                    val geminiKey = if (settings.localUseGeminiSearchAssist) keyStore.getKey(VoiceProvider.GEMINI_LIVE).orEmpty() else ""
+                    if (settings.localUseGeminiSearchAssist && geminiKey.isNotBlank() && nearbyPlaceEngine != null) {
+                        val pRes = nearbyPlaceEngine.executeToolCall(
+                            JSONObject().put("query", routed.query).toString(),
+                            VoiceProvider.GEMINI_LIVE,
+                            geminiKey,
+                            settings
+                        )
+                        if (pRes.popup != null) {
+                            _uiState.value = _uiState.value.copy(nearbyPlacesPopup = pRes.popup)
+                            directReply = "${pRes.popup.regionName} 주변 추천 ${pRes.popup.items.size}곳을 홈 화면 팝업에 띄웠습니다."
+                        }
+                    } else {
+                        val freeRes = FreeOnlineWebSearch.search(routed.query)
+                        grounding = freeRes.grounding
+                        contextHint = if (freeRes.summaryText.isNotBlank()) "무료 웹 검색 결과: ${freeRes.summaryText}" else ""
+                    }
+                }
+                is LocalRoutedIntent.OnlineSearch -> {
+                    _uiState.value = _uiState.value.copy(
+                        sessionState = VoiceSessionState.SEARCHING,
+                        subtitleText = "무료 온라인 검색 중..."
+                    )
+                    val freeRes = FreeOnlineWebSearch.search(routed.query)
+                    grounding = freeRes.grounding
+                    contextHint = if (freeRes.summaryText.isNotBlank()) "무료 온라인 검색 근거: ${freeRes.summaryText}" else ""
+                }
+                LocalRoutedIntent.GeneralChat -> Unit
+            }
+
+            if (sessionId != sessionSeq.get()) return@launch
+            if (grounding != null) {
+                _uiState.value = _uiState.value.copy(grounding = grounding)
+            }
+
+            val finalReply = if (!directReply.isNullOrBlank()) {
+                directReply
+            } else {
+                val memBlock = if (settings.conversationMemoryEnabled && memoryStore != null) {
+                    memoryStore.buildPromptContext(nowMillisProvider(), maxEntries = 6)
+                } else ""
+                val prompt = buildString {
+                    append("당신은 사용자의 스마트폰 홈 화면에 사는 귀여운 동반자 '")
+                    append(localCharacterName)
+                    append("'입니다. 한국어 존댓말로 1~2문장 이내로 아주 간결하고 친절하게 답하세요.\n")
+                    if (memBlock.isNotBlank()) {
+                        append("[최근 기억]\n").append(memBlock).append("\n")
+                    }
+                    if (contextHint.isNotBlank()) {
+                        append("[참고 자료]\n").append(contextHint).append("\n")
+                    }
+                    append("사용자: ").append(clean).append("\n")
+                    append("동반자: ")
+                }
+                localLlmRunner?.generateResponse(prompt)?.getOrElse {
+                    "로컬 모델 응답 생성 중 오류가 발생했습니다."
+                }.orEmpty().ifBlank { "잘 이해하지 못했어요. 다시 말씀해 주세요." }
+            }
+
+            if (sessionId != sessionSeq.get()) return@launch
+            speakLocalAndContinue(sessionId, clean, finalReply, saveMemory = !usedPrivateSchedule)
+        }
+    }
+
+    private fun speakLocalAndContinue(sessionId: Long, userText: String, replyText: String, saveMemory: Boolean) {
+        if (sessionId != sessionSeq.get()) return
+        if (saveMemory && activeSettings.conversationMemoryEnabled && memoryStore != null) {
+            memoryStore.recordTurn(userText, replyText, nowMillisProvider())
+            refreshMemoryCount()
+        }
+        _uiState.value = _uiState.value.copy(
+            sessionState = VoiceSessionState.LOCAL_SPEAKING,
+            subtitleText = replyText.take(140),
+            amplitude = 0.55f,
+            isMicLive = false
+        )
+        audioEngine.speakLocalKorean(replyText) {
+            if (sessionId == sessionSeq.get()) {
+                listenNextLocalTurn(sessionId)
             }
         }
     }

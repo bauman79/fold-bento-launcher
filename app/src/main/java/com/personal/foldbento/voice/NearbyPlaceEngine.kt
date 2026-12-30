@@ -237,6 +237,7 @@ class NearbyPlaceQueryEngine(
         return when (provider) {
             VoiceProvider.GEMINI_LIVE -> callGeminiGroundedPlaces(apiKey, prompt)
             VoiceProvider.OPENAI_REALTIME -> callOpenAiGroundedPlaces(apiKey, prompt)
+            VoiceProvider.LOCAL_GEMMA -> if (apiKey.isNotBlank()) callGeminiGroundedPlaces(apiKey, prompt) else null
         }
     }
 

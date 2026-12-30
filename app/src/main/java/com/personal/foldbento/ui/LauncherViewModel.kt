@@ -135,6 +135,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     )
     val conversationMemoryStore = com.personal.foldbento.voice.LocalFileConversationMemoryStore(application)
+    val localLlmRunner = com.personal.foldbento.voice.MediaPipeGemmaInference(application)
+    val localSpeechRecognizer = com.personal.foldbento.voice.AndroidKoreanSpeechRecognizer(application)
     val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
     val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(
         keyStore = voiceKeyVault,
@@ -144,8 +146,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         weatherEngine = weatherQueryEngine,
         nearbyPlaceEngine = nearbyPlaceQueryEngine,
         deviceControlEngine = deviceControlEngine,
+        localLlmRunner = localLlmRunner,
+        localSpeechRecognizer = localSpeechRecognizer,
         memoryStore = conversationMemoryStore
     )
+
+    private val _localModelImportProgress = MutableStateFlow<Float?>(null)
+    val localModelImportProgress: StateFlow<Float?> = _localModelImportProgress.asStateFlow()
 
     val voiceUiState: StateFlow<com.personal.foldbento.voice.VoiceUiSnapshot> = voiceSessionController.uiState
     val voiceProviderStatuses: StateFlow<Map<com.personal.foldbento.voice.VoiceProvider, com.personal.foldbento.voice.VoiceConnectionStatus>> =
@@ -1408,6 +1415,52 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissNearbyPlacesPopup() {
         voiceSessionController.dismissNearbyPlacesPopup()
+    }
+
+    fun importLocalModelUri(uri: Uri) {
+        if (_localModelImportProgress.value != null) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _localModelImportProgress.value = 0.02f
+            val res = com.personal.foldbento.voice.LocalModelStorage.importFromUri(
+                context = getApplication(),
+                uri = uri,
+                onProgress = { p -> _localModelImportProgress.value = p }
+            )
+            _localModelImportProgress.value = null
+            res.onSuccess { imported ->
+                voiceSessionController.unloadLocalModelNow()
+                updateVoiceSettings {
+                    it.copy(
+                        provider = com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA,
+                        localModelPath = imported.absolutePath,
+                        localModelName = imported.displayName
+                    )
+                }
+                voiceSessionController.setProviderStatus(
+                    com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA,
+                    com.personal.foldbento.voice.VoiceConnectionStatus.READY
+                )
+                val sizeStr = com.personal.foldbento.voice.LocalModelStorage.formatSize(imported.sizeBytes)
+                showToast("로컬 모델 연결 완료: ${imported.displayName} ($sizeStr)")
+            }.onFailure { err ->
+                showToast(err.message ?: "로컬 모델 파일을 불러오지 못했습니다")
+            }
+        }
+    }
+
+    fun deleteLocalModel() {
+        val path = _state.value.voiceSettings.localModelPath
+        voiceSessionController.stopSession("local_model_deleted")
+        voiceSessionController.unloadLocalModelNow()
+        com.personal.foldbento.voice.LocalModelStorage.deleteModelFile(path)
+        updateVoiceSettings {
+            it.copy(localModelPath = "", localModelName = "")
+        }
+        voiceSessionController.setProviderStatus(
+            com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA,
+            com.personal.foldbento.voice.VoiceConnectionStatus.UNREGISTERED
+        )
+        showToast("로컬 모델 파일을 삭제했습니다")
     }
 
     fun clearVoiceConversationMemory() {

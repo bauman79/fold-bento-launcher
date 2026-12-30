@@ -1,0 +1,100 @@
+package com.personal.foldbento
+
+import com.personal.foldbento.voice.FreeOnlineWebSearch
+import com.personal.foldbento.voice.LocalIntentRouter
+import com.personal.foldbento.voice.LocalModelStorage
+import com.personal.foldbento.voice.LocalRoutedIntent
+import com.personal.foldbento.voice.VoiceProvider
+import com.personal.foldbento.voice.VoiceSettings
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class V370LocalGemmaTest {
+
+    @Test
+    fun localIntentRouter_routesDeviceCalendarWeatherAndOnlineSearchCleanly() {
+        val todoIntent = LocalIntentRouter.route("할일에 세금계산서 발행 추가해줘")
+        assertTrue(todoIntent is LocalRoutedIntent.DeviceControl)
+        assertTrue((todoIntent as LocalRoutedIntent.DeviceControl).argsJson.contains("add_todo"))
+
+        val timerIntent = LocalIntentRouter.route("15분 타이머")
+        assertTrue(timerIntent is LocalRoutedIntent.DeviceControl)
+        assertTrue((timerIntent as LocalRoutedIntent.DeviceControl).argsJson.contains("\"duration_minutes\":15"))
+
+        val alarmIntent = LocalIntentRouter.route("오후 7시 30분 알람")
+        assertTrue(alarmIntent is LocalRoutedIntent.DeviceControl)
+        assertTrue((alarmIntent as LocalRoutedIntent.DeviceControl).argsJson.contains("\"hour\":19"))
+        assertTrue(alarmIntent.argsJson.contains("\"minute\":30"))
+
+        val darkIntent = LocalIntentRouter.route("다크모드로 바꿔줘")
+        assertTrue(darkIntent is LocalRoutedIntent.DeviceControl)
+        assertTrue((darkIntent as LocalRoutedIntent.DeviceControl).argsJson.contains("dark"))
+
+        val schedIntent = LocalIntentRouter.route("내일 일정 알려줘")
+        assertTrue(schedIntent is LocalRoutedIntent.ScheduleQuery)
+        assertEquals("tomorrow", (schedIntent as LocalRoutedIntent.ScheduleQuery).day)
+
+        val weatherIntent = LocalIntentRouter.route("오늘 날씨 어때?")
+        assertTrue(weatherIntent is LocalRoutedIntent.WeatherQuery)
+
+        val nearbyIntent = LocalIntentRouter.route("여기 근처 맛집 추천해줘")
+        assertTrue(nearbyIntent is LocalRoutedIntent.NearbyPlaces)
+
+        val searchIntent = LocalIntentRouter.route("양자컴퓨터가 뭐야?")
+        assertTrue(searchIntent is LocalRoutedIntent.OnlineSearch)
+    }
+
+    @Test
+    fun freeOnlineWebSearch_parsesDuckDuckGoAndWikipediaJson() {
+        val ddgRaw = """
+            {"Heading":"Gemma","AbstractText":"Gemma is a family of lightweight open models built by Google.","AbstractURL":"https://ai.google.dev/gemma"}
+        """.trimIndent()
+        val (ddgText, ddgSources) = FreeOnlineWebSearch.parseDuckDuckGoJson(ddgRaw)
+        assertTrue(ddgText.contains("lightweight open models"))
+        assertEquals(1, ddgSources.size)
+
+        val wikiRaw = """
+            {"title":"서울특별시","extract":"서울특별시는 대한민국의 수도이다.","content_urls":{"mobile":{"page":"https://ko.m.wikipedia.org/wiki/서울특별시"}}}
+        """.trimIndent()
+        val (wikiText, wikiSource) = FreeOnlineWebSearch.parseWikipediaSummaryJson(wikiRaw)
+        assertTrue(wikiText.contains("대한민국의 수도"))
+        assertEquals("위키백과 · 서울특별시", wikiSource?.title)
+    }
+
+    @Test
+    fun localModelStorage_validatesExtensionAndSizeAndFormatsSize() {
+        assertFalse(LocalModelStorage.validateModelFile("").isValid)
+        assertEquals("2.50 GB", LocalModelStorage.formatSize((2.5 * 1024 * 1024 * 1024).toLong()))
+
+        val tmpBad = File.createTempFile("bad_model", ".txt")
+        tmpBad.writeText("hello")
+        try {
+            assertFalse(LocalModelStorage.validateModelFile(tmpBad.absolutePath).isValid)
+        } finally {
+            tmpBad.delete()
+        }
+
+        val tmpSmall = File.createTempFile("small_model", ".task")
+        tmpSmall.writeBytes(ByteArray(1024))
+        try {
+            assertFalse(LocalModelStorage.validateModelFile(tmpSmall.absolutePath).isValid)
+        } finally {
+            tmpSmall.delete()
+        }
+    }
+
+    @Test
+    fun voiceSettings_localGemmaActiveModelAndVoiceDefaults() {
+        val s = VoiceSettings(
+            enabled = true,
+            provider = VoiceProvider.LOCAL_GEMMA,
+            localModelName = "gemma-3n-E2B-it-int4.task"
+        )
+        assertTrue(s.provider.isLocalOnDevice)
+        assertEquals("gemma-3n-E2B-it-int4.task", s.activeModel())
+        assertEquals("기기 한국어 TTS", s.activeVoice())
+    }
+}
