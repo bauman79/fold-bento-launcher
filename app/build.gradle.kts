@@ -22,8 +22,12 @@ android {
         applicationId = "com.personal.foldbento"
         minSdk = 29
         targetSdk = 35
-        versionCode = 37
-        versionName = "3.7.4"
+        versionCode = 38
+        versionName = "3.8.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
@@ -76,8 +80,17 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+                "META-INF/FastDoubleParser-NOTICE",
+                "META-INF/FastDoubleParser-LICENSE"
+            )
         }
     }
 }
@@ -102,6 +115,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
+    implementation("net.ladenthin:llama-android:6.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

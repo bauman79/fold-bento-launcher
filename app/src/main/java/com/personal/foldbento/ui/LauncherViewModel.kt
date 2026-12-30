@@ -135,7 +135,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     )
     val conversationMemoryStore = com.personal.foldbento.voice.LocalFileConversationMemoryStore(application)
-    val localLlmRunner = com.personal.foldbento.voice.MediaPipeGemmaInference(application)
+    val localLlmRunner = com.personal.foldbento.voice.UnifiedLocalLlmRunner(application)
     val localSpeechRecognizer = com.personal.foldbento.voice.AndroidKoreanSpeechRecognizer(application)
     val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
     val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(

@@ -281,11 +281,11 @@ fun VoiceSettingsBottomSheet(
                                     val title = when (p) {
                                         VoiceProvider.GEMINI_LIVE -> "Gemini Live"
                                         VoiceProvider.OPENAI_REALTIME -> "GPT Realtime"
-                                        VoiceProvider.LOCAL_GEMMA -> "로컬 Gemma 3n"
+                                        VoiceProvider.LOCAL_GEMMA -> "로컬 AI"
                                     }
                                     val sub = when {
                                         p == VoiceProvider.LOCAL_GEMMA && pReady -> "모델 준비됨"
-                                        p == VoiceProvider.LOCAL_GEMMA -> "무료 · 파일 선택"
+                                        p == VoiceProvider.LOCAL_GEMMA -> ".gguf / .task"
                                         pReady -> "키 등록됨"
                                         else -> "미등록"
                                     }
@@ -320,6 +320,16 @@ fun VoiceSettingsBottomSheet(
 
                             if (activeProvider == VoiceProvider.LOCAL_GEMMA) {
                                 val ctx = androidx.compose.ui.platform.LocalContext.current
+                                val openUrl: (String) -> Unit = { url ->
+                                    runCatching {
+                                        ctx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(url)
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -330,7 +340,7 @@ fun VoiceSettingsBottomSheet(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "API 키 없이 0원으로 동작 · 캘린더/할일/기기제어/날씨/무료 웹검색 지원",
+                                        text = "API 키 없이 0원으로 동작 · .gguf (EXAONE / HyperCLOVA) & .task (Gemma) 지원",
                                         color = colors.accent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -338,9 +348,11 @@ fun VoiceSettingsBottomSheet(
                                     )
                                     Text(
                                         text = if (localValidation.isValid) {
-                                            "연결된 모델: ${settings.localModelName.ifBlank { localValidation.fileName }} (${LocalModelStorage.formatSize(localValidation.sizeBytes)})"
+                                            val engineBadge = LocalModelStorage.engineLabelForPath(settings.localModelPath)
+                                            "연결된 모델: ${settings.localModelName.ifBlank { localValidation.fileName }}\n" +
+                                                "엔진: $engineBadge · 크기: ${LocalModelStorage.formatSize(localValidation.sizeBytes)}"
                                         } else {
-                                            "1) 아래 버튼에서 Gemma 3n (.task / .litertlm) 파일을 폰에 다운받은 뒤\n2) '모델 파일 선택'으로 한 번만 지정하면 됩니다."
+                                            "1) 아래 링크에서 EXAONE / HyperCLOVA (.gguf) 또는 Gemma 3n (.task) 파일을 다운받은 뒤\n2) '모델 파일 선택'으로 한 번만 지정하면 됩니다."
                                         },
                                         color = colors.ink,
                                         fontSize = 11.sp,
@@ -358,27 +370,30 @@ fun VoiceSettingsBottomSheet(
                                         }
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                         OutlinedButton(
-                                            onClick = {
-                                                runCatching {
-                                                    ctx.startActivity(
-                                                        android.content.Intent(
-                                                            android.content.Intent.ACTION_VIEW,
-                                                            android.net.Uri.parse(LocalModelStorage.GEMMA_3N_E2B_URL)
-                                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    )
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) { Text("Gemma 3n 받기", fontSize = 11.5.sp) }
-                                        Button(
-                                            onClick = onPickLocalModelFile,
-                                            enabled = localModelImportProgress == null,
+                                            onClick = { openUrl(LocalModelStorage.EXAONE_4_0_1_2B_GGUF_URL) },
                                             modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentFg)
-                                        ) { Text("모델 파일 선택", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                        ) { Text("EXAONE", fontSize = 10.5.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = { openUrl(LocalModelStorage.HYPERCLOVA_X_1_5B_GGUF_URL) },
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                        ) { Text("HyperCLOVA", fontSize = 10.5.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = { openUrl(LocalModelStorage.GEMMA_3N_E2B_URL) },
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                        ) { Text("Gemma 3n", fontSize = 10.5.sp, maxLines = 1) }
                                     }
+
+                                    Button(
+                                        onClick = onPickLocalModelFile,
+                                        enabled = localModelImportProgress == null,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentFg)
+                                    ) { Text("모델 파일 선택 (.gguf / .task / .litertlm)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
 
                                     if (localValidation.isValid) {
                                         OutlinedButton(

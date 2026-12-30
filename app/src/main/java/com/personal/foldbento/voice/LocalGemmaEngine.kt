@@ -18,6 +18,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import net.ladenthin.llama.LlamaModel
+import net.ladenthin.llama.parameters.ChatRequest
+import net.ladenthin.llama.parameters.ModelParameters
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -37,13 +40,21 @@ data class ImportedLocalModel(
 )
 
 /**
- * Manages user-imported on-device Gemma 3n `.task` / `.litertlm` model files in app-private storage
- * (`filesDir/local_models/`) so models persist across all future in-app updates without re-downloading.
+ * Manages user-imported on-device `.task` / `.litertlm` (MediaPipe) and `.gguf` (llama.cpp) model files
+ * in app-private storage (`filesDir/local_models/`) so models persist across all future in-app updates.
  */
 object LocalModelStorage {
     const val GEMMA_3N_E2B_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/tree/main"
     const val GEMMA_3N_E4B_URL = "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/tree/main"
-    private val VALID_EXTENSIONS = setOf("task", "litertlm", "bin", "tflite")
+    const val EXAONE_4_0_1_2B_GGUF_URL = "https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF/tree/main"
+    const val EXAONE_3_5_2_4B_GGUF_URL = "https://huggingface.co/LGAI-EXAONE/EXAONE-3.5-2.4B-Instruct-GGUF/tree/main"
+    const val HYPERCLOVA_X_1_5B_GGUF_URL = "https://huggingface.co/naver-ellm/HyperCLOVAX-SEED-Text-Instruct-1.5B-GGUF/tree/main"
+    private val VALID_EXTENSIONS = setOf("task", "litertlm", "bin", "tflite", "gguf")
+
+    fun isGgufPath(path: String): Boolean = path.trim().lowercase(Locale.ROOT).endsWith(".gguf")
+
+    fun engineLabelForPath(path: String): String =
+        if (isGgufPath(path)) "llama.cpp (GGUF)" else "MediaPipe (LiteRT)"
 
     fun modelsDir(context: Context): File = File(context.filesDir, "local_models").apply { mkdirs() }
 
@@ -58,7 +69,7 @@ object LocalModelStorage {
         }
         val ext = f.extension.lowercase(Locale.ROOT)
         if (ext !in VALID_EXTENSIONS) {
-            return LocalModelValidation(false, f.name, f.length(), "지원하지 않는 모델 형식입니다 (.task / .litertlm 권장).")
+            return LocalModelValidation(false, f.name, f.length(), "지원하지 않는 모델 형식입니다 (.task / .litertlm / .gguf 지원).")
         }
         if (f.length() < 1024L * 1024L) {
             return LocalModelValidation(false, f.name, f.length(), "모델 파일 크기가 너무 작습니다. 정상 다운로드 여부를 확인해 주세요.")
@@ -80,7 +91,7 @@ object LocalModelStorage {
         onProgress: ((Float) -> Unit)? = null
     ): Result<ImportedLocalModel> = runCatching {
         val cr = context.contentResolver
-        var fileName = "gemma-3n-local.task"
+        var fileName = "local-model.gguf"
         var expectedSize = -1L
         cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
@@ -92,7 +103,7 @@ object LocalModelStorage {
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val ext = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         require(ext in VALID_EXTENSIONS) {
-            "Gemma 3n 모델 파일(.task 또는 .litertlm)을 선택해 주세요. (선택됨: $fileName)"
+            "지원 모델 파일(.gguf, .task, .litertlm)을 선택해 주세요. (선택됨: $fileName)"
         }
 
         val dir = modelsDir(context)
@@ -478,6 +489,132 @@ class MediaPipeGemmaInference(private val context: Context) : LocalLlmRunner {
         inference = null
         loadedPath = ""
     }
+}
+
+/**
+ * On-device `llama.cpp` runner (`net.ladenthin:llama-android`) for `.gguf` models
+ * including LG EXAONE 4.0 / 3.5, Naver HyperCLOVA X SEED, Qwen, Llama, and Gemma GGUF builds.
+ */
+class LlamaCppGgufInference(private val context: Context) : LocalLlmRunner {
+    companion object {
+        const val CTX_SIZE = 2048
+        const val MAX_PREDICT_TOKENS = 220
+        const val SAFE_MAX_GGUF_PROMPT_CHARS = 1800
+        private const val GGUF_SYSTEM_PROMPT =
+            "당신은 한국어 음성 비서입니다. 자연스럽고 정확한 한국어로 1~3문장 이내로 간결하게 답하세요. " +
+                "마크다운 기호나 특수기호는 쓰지 말고 말하듯이 답하세요."
+    }
+
+    private val lock = Any()
+    private var model: LlamaModel? = null
+    private var loadedPath: String = ""
+
+    override fun ensureLoaded(modelPath: String): Result<Unit> = synchronized(lock) {
+        if (model != null && loadedPath == modelPath) return Result.success(Unit)
+        val validation = LocalModelStorage.validateModelFile(modelPath)
+        if (!validation.isValid) {
+            return Result.failure(IllegalStateException(validation.errorMessage))
+        }
+        unloadInternal()
+        return runCatching {
+            val nativeDir = context.applicationInfo?.nativeLibraryDir.orEmpty()
+            if (nativeDir.isNotBlank()) {
+                System.setProperty("net.ladenthin.llama.lib.path", nativeDir)
+            }
+            System.setProperty("net.ladenthin.llama.tmpdir", context.cacheDir.absolutePath)
+
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val params = ModelParameters()
+                .setModel(modelPath)
+                .setCtxSize(CTX_SIZE)
+                .setThreads(threads)
+                .setThreadsBatch(threads)
+                .setGpuLayers(0)
+                .setReasoningBudget(0)
+
+            model = LlamaModel(params)
+            loadedPath = modelPath
+        }
+    }
+
+    override fun generateResponse(prompt: String): Result<String> = synchronized(lock) {
+        val engine = model ?: return Result.failure(IllegalStateException("GGUF 로컬 모델이 로드되지 않았습니다."))
+        val safePrompt = clampPromptForLocalLlm(prompt, SAFE_MAX_GGUF_PROMPT_CHARS)
+        return runCatching {
+            val request = ChatRequest.empty()
+                .appendMessage("system", GGUF_SYSTEM_PROMPT)
+                .appendMessage("user", safePrompt)
+                .withInferenceCustomizer { params ->
+                    params
+                        .withNPredict(MAX_PREDICT_TOKENS)
+                        .withTemperature(0.6f)
+                        .withTopP(0.9f)
+                        .withRepeatPenalty(1.1f)
+                }
+            val raw = engine.chat(request).firstContent.orEmpty()
+            stripThinkingBlocks(raw)
+        }
+    }
+
+    override fun unload() = synchronized(lock) {
+        unloadInternal()
+    }
+
+    private fun unloadInternal() {
+        runCatching { model?.close() }
+        model = null
+        loadedPath = ""
+    }
+}
+
+/**
+ * Unified local LLM router that dispatches `.gguf` files to `llama.cpp` and
+ * `.task` / `.litertlm` / `.bin` files to Google MediaPipe Tasks GenAI,
+ * automatically unloading the inactive engine to preserve device RAM.
+ */
+class UnifiedLocalLlmRunner(
+    private val mediaPipeRunner: LocalLlmRunner,
+    private val ggufRunner: LocalLlmRunner
+) : LocalLlmRunner {
+    constructor(context: Context) : this(
+        mediaPipeRunner = MediaPipeGemmaInference(context),
+        ggufRunner = LlamaCppGgufInference(context)
+    )
+
+    private val lock = Any()
+    private var activeRunner: LocalLlmRunner? = null
+
+    override fun ensureLoaded(modelPath: String): Result<Unit> = synchronized(lock) {
+        val target = if (LocalModelStorage.isGgufPath(modelPath)) ggufRunner else mediaPipeRunner
+        val other = if (target === ggufRunner) mediaPipeRunner else ggufRunner
+        if (activeRunner !== target) {
+            runCatching { other.unload() }
+        }
+        val res = target.ensureLoaded(modelPath)
+        if (res.isSuccess) {
+            activeRunner = target
+        }
+        res
+    }
+
+    override fun generateResponse(prompt: String): Result<String> = synchronized(lock) {
+        val runner = activeRunner ?: return Result.failure(IllegalStateException("로컬 모델이 로드되지 않았습니다."))
+        runner.generateResponse(prompt)
+    }
+
+    override fun unload() = synchronized(lock) {
+        runCatching { mediaPipeRunner.unload() }
+        runCatching { ggufRunner.unload() }
+        activeRunner = null
+    }
+}
+
+internal fun stripThinkingBlocks(raw: String): String {
+    return raw
+        .replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("<thought>[\\s\\S]*?</thought>", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("^<think>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+        .trim()
 }
 
 internal fun clampPromptForLocalLlm(prompt: String, maxChars: Int = MediaPipeGemmaInference.SAFE_MAX_PROMPT_CHARS): String {
