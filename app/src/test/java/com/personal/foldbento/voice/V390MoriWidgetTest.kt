@@ -134,4 +134,42 @@ class V390MoriWidgetTest {
         assertTrue(events.contains("writes_done"))
         assertTrue(events.contains("drained"))
     }
+
+    @Test
+    fun decodeWavToPcm16Mono24k_resamples16kMonoAnd48kStereoCleanly() {
+        fun buildWav(sampleRate: Int, channels: Int, frames: Int): ByteArray {
+            val dataSize = frames * channels * 2
+            val out = java.io.ByteArrayOutputStream()
+            fun w4(s: String) = out.write(s.toByteArray(Charsets.US_ASCII))
+            fun w32(v: Int) {
+                out.write(v and 0xFF); out.write((v ushr 8) and 0xFF)
+                out.write((v ushr 16) and 0xFF); out.write((v ushr 24) and 0xFF)
+            }
+            fun w16(v: Int) {
+                out.write(v and 0xFF); out.write((v ushr 8) and 0xFF)
+            }
+            w4("RIFF"); w32(36 + dataSize); w4("WAVE")
+            w4("fmt "); w32(16); w16(1); w16(channels); w32(sampleRate)
+            w32(sampleRate * channels * 2); w16(channels * 2); w16(16)
+            w4("data"); w32(dataSize)
+            for (i in 0 until frames) {
+                val sample = (kotlin.math.sin(2.0 * Math.PI * 440.0 * i / sampleRate) * 12000.0).toInt()
+                repeat(channels) { w16(sample) }
+            }
+            return out.toByteArray()
+        }
+
+        // 16kHz mono 0.1s (1600 frames) -> 24kHz mono (2400 frames = 4800 bytes)
+        val wav16k = buildWav(16_000, 1, 1600)
+        val pcmFrom16k = decodeWavToPcm16Mono24k(wav16k)
+        assertTrue(pcmFrom16k != null && pcmFrom16k.size == 4800)
+
+        // 48kHz stereo 0.1s (4800 frames) -> 24kHz mono (2400 frames = 4800 bytes)
+        val wav48kStereo = buildWav(48_000, 2, 4800)
+        val pcmFrom48k = decodeWavToPcm16Mono24k(wav48kStereo)
+        assertTrue(pcmFrom48k != null && pcmFrom48k.size == 4800)
+
+        // Invalid WAV returns null safely
+        assertTrue(decodeWavToPcm16Mono24k(ByteArray(10)) == null)
+    }
 }

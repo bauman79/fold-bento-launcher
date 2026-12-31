@@ -122,6 +122,103 @@ internal fun computePcm16Rms(bytes: ByteArray): Float {
 }
 
 /**
+ * Decodes a standard RIFF/WAVE PCM16 buffer (mono or stereo, any sample rate 8–96 kHz)
+ * into little-endian 24kHz mono PCM16 bytes so local TTS output can play through the
+ * single shared AudioTrack + PcmPlaybackPump + MoriTurn lip-sync pipeline.
+ */
+internal fun decodeWavToPcm16Mono24k(wavBytes: ByteArray, targetRateHz: Int = 24_000): ByteArray? {
+    if (wavBytes.size < 44) return null
+    fun u16(off: Int): Int = (wavBytes[off].toInt() and 0xFF) or ((wavBytes[off + 1].toInt() and 0xFF) shl 8)
+    fun u32(off: Int): Long = (wavBytes[off].toLong() and 0xFFL) or
+        ((wavBytes[off + 1].toLong() and 0xFFL) shl 8) or
+        ((wavBytes[off + 2].toLong() and 0xFFL) shl 16) or
+        ((wavBytes[off + 3].toLong() and 0xFFL) shl 24)
+    fun tag(off: Int): String = String(wavBytes, off, 4, Charsets.US_ASCII)
+
+    if (tag(0) != "RIFF" || tag(8) != "WAVE") return null
+
+    var audioFormat = 0
+    var numChannels = 0
+    var sampleRate = 0
+    var bitsPerSample = 0
+    var dataOffset = -1
+    var dataSize = 0
+
+    var pos = 12
+    while (pos + 8 <= wavBytes.size) {
+        val chunkId = tag(pos)
+        val chunkLen = u32(pos + 4).toInt().coerceAtLeast(0)
+        val payloadStart = pos + 8
+        if (payloadStart > wavBytes.size) break
+        val safeLen = minOf(chunkLen, wavBytes.size - payloadStart)
+        when (chunkId) {
+            "fmt " -> if (safeLen >= 16) {
+                audioFormat = u16(payloadStart)
+                numChannels = u16(payloadStart + 2)
+                sampleRate = u32(payloadStart + 4).toInt()
+                bitsPerSample = u16(payloadStart + 14)
+            }
+            "data" -> {
+                dataOffset = payloadStart
+                dataSize = safeLen
+                break
+            }
+        }
+        val advance = 8 + chunkLen + (chunkLen and 1)
+        if (advance <= 0) break
+        pos += advance
+    }
+
+    if (audioFormat != 1 || bitsPerSample != 16 || numChannels !in 1..2 || sampleRate !in 8000..96000) {
+        return null
+    }
+    if (dataOffset < 0 || dataSize < 2 * numChannels) return null
+
+    val bytesPerFrame = 2 * numChannels
+    val srcFrames = dataSize / bytesPerFrame
+    if (srcFrames <= 0) return null
+
+    // Extract mono ShortArray
+    val mono = ShortArray(srcFrames)
+    for (i in 0 until srcFrames) {
+        val off = dataOffset + i * bytesPerFrame
+        val l = (wavBytes[off].toInt() and 0xFF) or (wavBytes[off + 1].toInt() shl 8)
+        if (numChannels == 1) {
+            mono[i] = l.toShort()
+        } else {
+            val r = (wavBytes[off + 2].toInt() and 0xFF) or (wavBytes[off + 3].toInt() shl 8)
+            mono[i] = ((l + r) / 2).toShort()
+        }
+    }
+
+    if (sampleRate == targetRateHz) {
+        val out = ByteArray(srcFrames * 2)
+        for (i in 0 until srcFrames) {
+            val s = mono[i].toInt()
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    // Linear interpolation resample to 24kHz mono
+    val dstFrames = ((srcFrames.toLong() * targetRateHz) / sampleRate).toInt().coerceAtLeast(1)
+    val out = ByteArray(dstFrames * 2)
+    val ratio = sampleRate.toDouble() / targetRateHz.toDouble()
+    for (i in 0 until dstFrames) {
+        val srcPos = i * ratio
+        val idx = srcPos.toInt().coerceIn(0, srcFrames - 1)
+        val next = (idx + 1).coerceAtMost(srcFrames - 1)
+        val frac = srcPos - idx
+        val interp = (mono[idx] * (1.0 - frac) + mono[next] * frac).roundToInt()
+            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        out[i * 2] = (interp and 0xFF).toByte()
+        out[i * 2 + 1] = ((interp shr 8) and 0xFF).toByte()
+    }
+    return out
+}
+
+/**
  * Low-level PCM output sink abstraction (implemented by Android AudioTrack & JVM mock sinks for Section 5 testing).
  */
 interface PcmAudioSink {
@@ -758,7 +855,10 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
         playbackPump.markTurnComplete(onDrained)
     }
 
+    private val localSpeakGen = AtomicLong(0L)
+
     override fun flushPlayback(reason: String) {
+        localSpeakGen.incrementAndGet()
         playbackPump.cancelCurrentTurn(reason)
         runCatching { tts?.stop() }
     }
@@ -812,34 +912,88 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
             return
         }
         flushPlayback("local_tts_start")
+        val myGen = localSpeakGen.incrementAndGet()
         pendingLocalDone = onDone
 
+        fun finishOnce() {
+            if (myGen != localSpeakGen.get()) return
+            val cb = pendingLocalDone
+            pendingLocalDone = null
+            cb?.invoke()
+        }
+
+        fun speakDirectFallback(engine: TextToSpeech) {
+            if (myGen != localSpeakGen.get()) return
+            val fbUid = "fb_${UUID.randomUUID()}"
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) = finishOnce()
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) = finishOnce()
+            })
+            val rc = runCatching { engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, fbUid) }.getOrDefault(TextToSpeech.ERROR)
+            if (rc != TextToSpeech.SUCCESS) finishOnce()
+        }
+
         fun dispatchSpeak(engine: TextToSpeech) {
+            if (myGen != localSpeakGen.get()) return
             runCatching { engine.setAudioAttributes(mediaSpeechAttributes()) }
             val langRes = engine.setLanguage(Locale.KOREAN)
             if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                val cb = pendingLocalDone
-                pendingLocalDone = null
-                cb?.invoke()
+                finishOnce()
                 return
             }
-            val uid = "sched_${UUID.randomUUID()}"
+            val tmpWav = java.io.File(context.cacheDir, "mori_tts_${myGen}.wav")
+            runCatching { if (tmpWav.exists()) tmpWav.delete() }
+            val synthUid = "synth_${myGen}_${UUID.randomUUID()}"
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
-                    val cb = pendingLocalDone
-                    pendingLocalDone = null
-                    cb?.invoke()
+                    if (utteranceId != synthUid) return
+                    Thread({
+                        val pcm24k = try {
+                            if (myGen != localSpeakGen.get() || !tmpWav.exists()) null
+                            else decodeWavToPcm16Mono24k(tmpWav.readBytes())
+                        } catch (_: Throwable) {
+                            null
+                        } finally {
+                            runCatching { tmpWav.delete() }
+                        }
+                        if (myGen != localSpeakGen.get()) return@Thread
+                        if (pcm24k != null && pcm24k.size >= 4) {
+                            playbackPump.start()
+                            val chunkBytes = 1920 // 40ms @ 24kHz mono PCM16
+                            var off = 0
+                            while (off < pcm24k.size && myGen == localSpeakGen.get()) {
+                                val len = minOf(chunkBytes, pcm24k.size - off)
+                                playbackPump.enqueueChunk(pcm24k.copyOfRange(off, off + len)) {}
+                                off += len
+                            }
+                            if (myGen == localSpeakGen.get()) {
+                                playbackPump.markTurnComplete { finishOnce() }
+                            }
+                        } else {
+                            speakDirectFallback(engine)
+                        }
+                    }, "mori-local-tts-pcm").start()
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    val cb = pendingLocalDone
-                    pendingLocalDone = null
-                    cb?.invoke()
+                    runCatching { tmpWav.delete() }
+                    if (utteranceId == synthUid && myGen == localSpeakGen.get()) {
+                        speakDirectFallback(engine)
+                    } else {
+                        finishOnce()
+                    }
                 }
             })
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+            val rc = runCatching { engine.synthesizeToFile(text, null, tmpWav, synthUid) }
+                .getOrDefault(TextToSpeech.ERROR)
+            if (rc != TextToSpeech.SUCCESS) {
+                runCatching { tmpWav.delete() }
+                speakDirectFallback(engine)
+            }
         }
 
         val existing = tts
@@ -852,20 +1006,17 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                         ttsReady = true
                         tts?.let { dispatchSpeak(it) }
                     } else {
-                        val cb = pendingLocalDone
-                        pendingLocalDone = null
-                        cb?.invoke()
+                        finishOnce()
                     }
                 }
             }.onFailure {
-                val cb = pendingLocalDone
-                pendingLocalDone = null
-                cb?.invoke()
+                finishOnce()
             }
         }
     }
 
     override fun stopAll() {
+        localSpeakGen.incrementAndGet()
         unregisterNoisyReceiver()
         stopMicCapture()
         synchronized(moriLock) { stopMoriTurnLocked(cancelTurn = true) }
