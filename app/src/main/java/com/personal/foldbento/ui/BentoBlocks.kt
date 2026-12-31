@@ -221,7 +221,15 @@ fun BentoBlockContainer(
     activeMoriTurn: dev.mori.b4.MoriTurn? = null,
     isAudioRecordCapturing: Boolean = false,
     onToggleMoriVoice: () -> Unit = {},
-    onStopVoice: () -> Unit = {}
+    onStopVoice: () -> Unit = {},
+    onMorningBriefing: () -> Unit = {},
+    marketTickerSnapshot: com.personal.foldbento.data.MarketTickerSnapshot = com.personal.foldbento.data.MarketTickerSnapshot(),
+    hasMicPermission: Boolean = false,
+    onRequestMicPermission: () -> Unit = {},
+    onRefreshMarketTicker: () -> Unit = {},
+    onAddVoiceMemo: (String, String) -> Unit = { _, _ -> },
+    onDeleteVoiceMemo: (String, String) -> Unit = { _, _ -> },
+    onCopyFeedback: (String) -> Unit = {}
 ) {
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
@@ -531,8 +539,34 @@ fun BentoBlockContainer(
                 isAudioRecordCapturing = isAudioRecordCapturing,
                 onToggleVoice = onToggleMoriVoice,
                 onStopVoice = onStopVoice,
+                onMorningBriefing = onMorningBriefing,
                 onLongPressEdit = onLongPressEnterEdit,
                 modifier = cardFill
+            )
+            BlockType.CLIPBOARD_SNIPPETS -> ClipboardSnippetsCard(
+                block = block,
+                modifier = cardFill,
+                onCopyFeedback = onCopyFeedback,
+                onConfigure = onEditBlock,
+                onLongPress = onLongPressEnterEdit
+            )
+            BlockType.MARKET_TICKER -> MarketTickerCard(
+                block = block,
+                snapshot = marketTickerSnapshot,
+                modifier = cardFill,
+                onRefresh = onRefreshMarketTicker,
+                onLongPress = onLongPressEnterEdit
+            )
+            BlockType.VOICE_MEMO_CARD -> VoiceMemoCard(
+                block = block,
+                hasMicPermission = hasMicPermission,
+                modifier = cardFill,
+                onRequestMicPermission = onRequestMicPermission,
+                onAddVoiceMemo = { txt -> onAddVoiceMemo(block.id, txt) },
+                onDeleteVoiceMemo = { entryId -> onDeleteVoiceMemo(block.id, entryId) },
+                onPromoteToTodo = { txt -> onAddTodo(txt, "default") },
+                onCopyFeedback = onCopyFeedback,
+                onLongPress = onLongPressEnterEdit
             )
         }
 
@@ -887,6 +921,9 @@ private fun blockTypeKoreanLabel(type: BlockType): String = when (type) {
     BlockType.UP_NEXT_TIMELINE -> "다음 일정"
     BlockType.METRIC_COUNTER -> "목표 카운터"
     BlockType.MORI_VOICE_CARD -> "모리 · 음성 대화"
+    BlockType.CLIPBOARD_SNIPPETS -> "원탭 복사"
+    BlockType.MARKET_TICKER -> "환율 · 시세"
+    BlockType.VOICE_MEMO_CARD -> "음성 메모"
 }
 
 /**

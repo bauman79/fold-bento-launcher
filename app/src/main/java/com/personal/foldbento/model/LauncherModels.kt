@@ -73,7 +73,10 @@ enum class BlockType {
     PROJECT_TRACKER,
     UP_NEXT_TIMELINE,
     METRIC_COUNTER,
-    MORI_VOICE_CARD
+    MORI_VOICE_CARD,
+    CLIPBOARD_SNIPPETS,
+    MARKET_TICKER,
+    VOICE_MEMO_CARD
 }
 
 @Serializable
@@ -317,7 +320,13 @@ data class DashboardBlock(
     val moriTonePreset: com.personal.foldbento.voice.VoiceTonePreset = com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE,
     val moriPersonalityNote: String = "",
     val moriProviderOverride: String = "", // "" = inherit global, "GEMINI_LIVE", "OPENAI_REALTIME", "LOCAL_GEMMA"
-    val moriVoiceOverride: String = ""     // "" = inherit global voice for selected provider
+    val moriVoiceOverride: String = "",    // "" = inherit global voice for selected provider
+    // CLIPBOARD_SNIPPETS
+    val clipboardSnippets: List<ClipboardSnippetItem> = emptyList(),
+    // MARKET_TICKER
+    val marketSymbols: List<String> = listOf("USD/KRW", "JPY100/KRW", "EUR/KRW", "BTC/USD"),
+    // VOICE_MEMO_CARD
+    val voiceMemoEntries: List<VoiceMemoEntry> = emptyList()
 ) {
     /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
     fun gridUnits(): Int = when (widthSpan) {
@@ -326,6 +335,30 @@ data class DashboardBlock(
         else -> 4
     }
 }
+
+@Serializable
+data class ClipboardSnippetItem(
+    val id: String,
+    val label: String,
+    val value: String,
+    val masked: Boolean = false
+)
+
+@Serializable
+data class VoiceMemoEntry(
+    val id: String,
+    val text: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class LayoutPresetSlot(
+    val slotId: String,
+    val name: String,
+    val blocks: List<DashboardBlock> = emptyList(),
+    val tabs: List<DashboardTab> = emptyList(),
+    val savedAtMillis: Long = 0L
+)
 
 @Serializable
 data class TodoItem(
@@ -364,12 +397,17 @@ data class LauncherState(
     val themePreset: ThemePreset = ThemePreset.FOREST,
     val darkMode: DarkModeOption = DarkModeOption.SYSTEM,
     val globalAppBoxStyle: AppBoxStyle = AppBoxStyle.SQUARE,
+    val monochromeAppIcons: Boolean = false,
     val dockSwipeMode: Boolean = false,
     val cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.SOLID,
     val cardSpacingMode: CardSpacingMode = CardSpacingMode.NORMAL,
     val wallpaperPath: String = "",
     val wallpaperBlurDp: Int = 8,
     val wallpaperDimAlpha: Float = 0.25f,
+    val autoTimeRoutineEnabled: Boolean = false,
+    val autoMorningTabId: String = "",
+    val autoEveningTabId: String = "",
+    val layoutPresets: List<LayoutPresetSlot> = emptyList(),
     val companionEnabled: Boolean = false,
     val companionInteractive: Boolean = false,
     val companionCharacter: CompanionCharacter = CompanionCharacter.BAUMAN_BOT,

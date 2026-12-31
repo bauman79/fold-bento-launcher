@@ -85,6 +85,7 @@ fun MoriVoiceWidgetCard(
     isAudioRecordCapturing: Boolean,
     onToggleVoice: () -> Unit,
     onStopVoice: () -> Unit,
+    onMorningBriefing: () -> Unit = {},
     onLongPressEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -202,6 +203,26 @@ fun MoriVoiceWidgetCard(
                 if (widgetRef === view) widgetRef = null
             }
         )
+
+        if (!editMode && !voiceUi.sessionState.isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x9E1B2936))
+                    .clickable { onMorningBriefing() }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.Text(
+                    text = "브리핑",
+                    color = Color.White,
+                    fontSize = androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            }
+        }
 
         if (!editMode && voiceUi.sessionState.isActive) {
             Box(

@@ -22,8 +22,8 @@ android {
         applicationId = "com.personal.foldbento"
         minSdk = 29
         targetSdk = 35
-        versionCode = 43
-        versionName = "3.10.1"
+        versionCode = 44
+        versionName = "4.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

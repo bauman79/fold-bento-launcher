@@ -70,6 +70,7 @@ fun VoiceSettingsBottomSheet(
     visibleCalendars: List<DeviceCalendarInfo>,
     verifyFeedback: String?,
     memoryCount: Int = 0,
+    memoryEntries: List<ConversationMemoryEntry> = emptyList(),
     localModelImportProgress: Float? = null,
     onUpdateSettings: ((VoiceSettings) -> VoiceSettings) -> Unit,
     onSaveApiKey: (VoiceProvider, String) -> Unit,
@@ -80,6 +81,8 @@ fun VoiceSettingsBottomSheet(
     onRequestMicPermission: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onRefreshCalendars: () -> Unit,
+    onToggleMemoryPin: (String) -> Unit = {},
+    onDeleteMemoryEntry: (String) -> Unit = {},
     onClearConversationMemory: () -> Unit = {},
     onTestSpeaker: () -> Unit = {},
     onEnableCompanion: () -> Unit,
@@ -871,6 +874,62 @@ fun VoiceSettingsBottomSheet(
                                     checked = settings.conversationMemoryEnabled,
                                     onCheckedChange = { enable -> onUpdateSettings { it.copy(conversationMemoryEnabled = enable) } }
                                 )
+                            }
+                            var showMemoryList by remember { mutableStateOf(false) }
+                            if (memoryEntries.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { showMemoryList = !showMemoryList },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = if (showMemoryList) "저장된 기억 목록 접기" else "저장된 기억 보기 · 고정/삭제 (${memoryEntries.size}건)",
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                if (showMemoryList) {
+                                    val fmt = remember {
+                                        java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm")
+                                            .withZone(java.time.ZoneId.of("Asia/Seoul"))
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        memoryEntries.take(20).forEach { entry ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(colors.surfaceAlt)
+                                                    .border(1.dp, if (entry.pinned) colors.accent else borderCol, RoundedCornerShape(10.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    val ts = fmt.format(java.time.Instant.ofEpochMilli(entry.createdAtMillis))
+                                                    Text(
+                                                        text = if (entry.pinned) "📌 고정 · $ts" else ts,
+                                                        color = if (entry.pinned) colors.accent else colors.muted,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    if (entry.userText.isNotBlank()) {
+                                                        Text("Q: ${entry.userText}", color = colors.ink, fontSize = 11.sp, maxLines = 1)
+                                                    }
+                                                    if (entry.assistantText.isNotBlank()) {
+                                                        Text("A: ${entry.assistantText}", color = colors.muted, fontSize = 10.5.sp, maxLines = 2)
+                                                    }
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { onToggleMemoryPin(entry.id) },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                                                ) { Text(if (entry.pinned) "해제" else "고정", fontSize = 10.sp) }
+                                                OutlinedButton(
+                                                    onClick = { onDeleteMemoryEntry(entry.id) },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                                                ) { Text("삭제", fontSize = 10.sp, color = Color(0xFFEF4444)) }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             OutlinedButton(
                                 onClick = onClearConversationMemory,

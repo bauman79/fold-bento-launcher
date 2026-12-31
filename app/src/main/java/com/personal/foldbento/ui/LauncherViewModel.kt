@@ -1010,6 +1010,54 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 moriMouthStrength = 1.0f,
                 moriReducedMotion = false
             )
+            BlockType.CLIPBOARD_SNIPPETS -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "자주 쓰는 문구 · 복사",
+                subtitle = "1-TAP COPY",
+                clipboardSnippets = listOf(
+                    com.personal.foldbento.model.ClipboardSnippetItem(
+                        id = UUID.randomUUID().toString(),
+                        label = "이메일",
+                        value = "example@gmail.com",
+                        masked = false
+                    ),
+                    com.personal.foldbento.model.ClipboardSnippetItem(
+                        id = UUID.randomUUID().toString(),
+                        label = "계좌번호 (예시)",
+                        value = "110-123-456789",
+                        masked = true
+                    )
+                )
+            )
+            BlockType.MARKET_TICKER -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "환율 · 시세",
+                subtitle = "FX / BTC",
+                marketSymbols = listOf("USD/KRW", "JPY100/KRW", "EUR/KRW", "BTC/USD")
+            )
+            BlockType.VOICE_MEMO_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                title = "음성 즉시 메모",
+                subtitle = "VOICE MEMO"
+            )
         }
     }
 
@@ -1565,6 +1613,165 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    val voiceMemoryEntries: StateFlow<List<com.personal.foldbento.voice.ConversationMemoryEntry>> =
+        voiceSessionController.memoryEntries
+
+    private val marketTickerRepo = com.personal.foldbento.data.MarketTickerRepository()
+    private val _marketTicker = MutableStateFlow(com.personal.foldbento.data.MarketTickerSnapshot())
+    val marketTicker: StateFlow<com.personal.foldbento.data.MarketTickerSnapshot> = _marketTicker.asStateFlow()
+
+    private var lastAppliedRoutineKey: String = ""
+
+    fun refreshMarketTicker() {
+        val hasTickerBlock = _state.value.blocks.any { it.type == BlockType.MARKET_TICKER }
+        if (!hasTickerBlock && _marketTicker.value.quotes.isNotEmpty()) return
+        viewModelScope.launch {
+            _marketTicker.value = _marketTicker.value.copy(isLoading = true)
+            _marketTicker.value = marketTickerRepo.fetchLatest()
+        }
+    }
+
+    fun toggleVoiceMemoryPin(id: String) {
+        voiceSessionController.toggleMemoryPin(id)
+    }
+
+    fun deleteVoiceMemoryEntry(id: String) {
+        voiceSessionController.deleteMemoryEntry(id)
+        showToast("선택한 기억을 삭제했습니다")
+    }
+
+    fun dismissPostChatAction() {
+        voiceSessionController.dismissPostChatAction()
+    }
+
+    fun savePostChatAsTodo() {
+        val action = voiceSessionController.uiState.value.pendingPostChatAction ?: return
+        addTodo(action.suggestedTodo, note = "AI 대화 저장", listId = "default")
+        voiceSessionController.dismissPostChatAction()
+        showToast("할일에 저장했습니다: ${action.suggestedTodo.take(24)}")
+    }
+
+    fun savePostChatAsMemo() {
+        val action = voiceSessionController.uiState.value.pendingPostChatAction ?: return
+        val memoBlock = _state.value.blocks.firstOrNull { it.type == BlockType.MEMO_CARD }
+        if (memoBlock != null) {
+            val appended = if (memoBlock.memoText.isBlank()) action.suggestedMemo
+            else "${memoBlock.memoText.trim()}\n---\n${action.suggestedMemo}"
+            updateBlock(memoBlock.id) { it.copy(memoText = appended) }
+            showToast("메모 카드에 저장했습니다")
+        } else {
+            val voiceMemo = _state.value.blocks.firstOrNull { it.type == BlockType.VOICE_MEMO_CARD }
+            if (voiceMemo != null) {
+                addVoiceMemoEntry(voiceMemo.id, action.suggestedMemo)
+            } else {
+                addTodo(action.suggestedTodo, note = action.suggestedMemo.take(80), listId = "default")
+                showToast("메모 카드가 없어 할일에 저장했습니다")
+            }
+        }
+        voiceSessionController.dismissPostChatAction()
+    }
+
+    fun speakMorningBriefingNow() {
+        val pendingTodos = _state.value.todos.filter { !it.done }
+        val todayEvents = _calendarEvents.value
+        val weather = _weatherMap.value.values.firstOrNull()
+        val text = buildMorningBriefingText(
+            weatherCity = weather?.cityName,
+            weatherTempC = weather?.tempC,
+            weatherCondition = weather?.conditionKr,
+            eventTitles = todayEvents.take(3).map { it.title },
+            pendingTodoCount = pendingTodos.size,
+            firstTodoTitle = pendingTodos.firstOrNull()?.title
+        )
+        voiceSessionController.speakOneShotBriefing(text, _state.value.voiceSettings.outputGain)
+    }
+
+    fun addVoiceMemoEntry(blockId: String, text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val entry = com.personal.foldbento.model.VoiceMemoEntry(
+            id = UUID.randomUUID().toString(),
+            text = clean,
+            createdAtMillis = System.currentTimeMillis()
+        )
+        updateBlock(blockId) { blk ->
+            blk.copy(voiceMemoEntries = (listOf(entry) + blk.voiceMemoEntries).take(20))
+        }
+        showToast("음성 메모를 저장했습니다")
+    }
+
+    fun deleteVoiceMemoEntry(blockId: String, entryId: String) {
+        updateBlock(blockId) { blk ->
+            blk.copy(voiceMemoEntries = blk.voiceMemoEntries.filterNot { it.id == entryId })
+        }
+    }
+
+    fun setMonochromeAppIcons(enabled: Boolean) {
+        updateState { it.copy(monochromeAppIcons = enabled) }
+    }
+
+    fun saveLayoutPreset(slotId: String, defaultName: String) {
+        val st = _state.value
+        val newSlot = com.personal.foldbento.model.LayoutPresetSlot(
+            slotId = slotId,
+            name = defaultName,
+            blocks = st.blocks,
+            tabs = st.tabs,
+            savedAtMillis = System.currentTimeMillis()
+        )
+        updateState { cur ->
+            val kept = cur.layoutPresets.filterNot { it.slotId == slotId }
+            cur.copy(layoutPresets = (kept + newSlot).sortedBy { it.slotId })
+        }
+        showToast("프리셋 '$defaultName'에 현재 레이아웃을 저장했습니다")
+    }
+
+    fun loadLayoutPreset(slotId: String) {
+        val slot = _state.value.layoutPresets.firstOrNull { it.slotId == slotId }
+        if (slot == null || slot.blocks.isEmpty()) {
+            showToast("저장된 프리셋이 없습니다. 먼저 저장해 주세요.")
+            return
+        }
+        pushUndoSnapshot()
+        updateState { cur ->
+            cur.copy(
+                blocks = slot.blocks,
+                tabs = if (slot.tabs.isNotEmpty()) slot.tabs else cur.tabs
+            )
+        }
+        showToast("프리셋 '${slot.name}' 레이아웃을 불러왔습니다")
+    }
+
+    fun updateAutoTimeRoutine(enabled: Boolean, morningTabId: String = _state.value.autoMorningTabId, eveningTabId: String = _state.value.autoEveningTabId) {
+        lastAppliedRoutineKey = ""
+        updateState {
+            it.copy(
+                autoTimeRoutineEnabled = enabled,
+                autoMorningTabId = morningTabId,
+                autoEveningTabId = eveningTabId
+            )
+        }
+        if (enabled) applyAutoTimeRoutineIfNeeded()
+    }
+
+    fun applyAutoTimeRoutineIfNeeded(hourOfDay: Int = java.time.LocalTime.now().hour) {
+        val st = _state.value
+        if (!st.autoTimeRoutineEnabled) return
+        val isDaytime = isDaytimeRoutineHour(hourOfDay)
+        val periodKey = "${java.time.LocalDate.now()}_${if (isDaytime) "DAY" else "NIGHT"}"
+        if (periodKey == lastAppliedRoutineKey) return
+        lastAppliedRoutineKey = periodKey
+
+        val desiredDark = if (isDaytime) DarkModeOption.LIGHT else DarkModeOption.DARK
+        if (st.darkMode != desiredDark) {
+            setDarkMode(desiredDark)
+        }
+        val targetTab = if (isDaytime) st.autoMorningTabId else st.autoEveningTabId
+        if (targetTab.isNotBlank() && st.tabs.any { it.id == targetTab && !it.isAppsDrawer }) {
+            selectTab(targetTab)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         voiceSessionController.stopSession("viewmodel_cleared")
@@ -1608,4 +1815,33 @@ fun resolveEffectiveMoriVoiceSettings(
         } else base.openAiVoice
     )
 }
+
+internal fun isDaytimeRoutineHour(hourOfDay: Int): Boolean = hourOfDay in 7..18
+
+internal fun buildMorningBriefingText(
+    weatherCity: String?,
+    weatherTempC: Int?,
+    weatherCondition: String?,
+    eventTitles: List<String>,
+    pendingTodoCount: Int,
+    firstTodoTitle: String?
+): String = buildString {
+    append("오늘 하루 브리핑입니다. ")
+    if (!weatherCity.isNullOrBlank() && weatherTempC != null) {
+        append("${weatherCity} 현재 날씨는 ${weatherTempC}도 ${weatherCondition.orEmpty()}입니다. ")
+    }
+    if (eventTitles.isNotEmpty()) {
+        append("오늘 일정은 ${eventTitles.joinToString(", ")} 등 ${eventTitles.size}건이 있습니다. ")
+    } else {
+        append("오늘 등록된 일정은 없습니다. ")
+    }
+    if (pendingTodoCount > 0) {
+        append("남은 할일은 ${pendingTodoCount}개이며")
+        if (!firstTodoTitle.isNullOrBlank()) append(", 먼저 '${firstTodoTitle}'부터 확인해 보세요.")
+        else append("입니다.")
+    } else {
+        append("남은 할일이 모두 완료되었습니다.")
+    }
+}.trim()
+
 

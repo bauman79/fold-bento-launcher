@@ -210,6 +210,13 @@ data class PendingCalendarMutation(
     val summaryKr: String
 )
 
+data class PendingPostChatAction(
+    val id: String,
+    val summaryText: String,
+    val suggestedTodo: String,
+    val suggestedMemo: String
+)
+
 /**
  * Runtime-only UI snapshot driving character micro-reactions and the compact home bubble.
  */
@@ -222,6 +229,7 @@ data class VoiceUiSnapshot(
     val grounding: VoiceGroundingInfo? = null,
     val pendingCalendarMutation: PendingCalendarMutation? = null,
     val nearbyPlacesPopup: NearbyPlacesPopup? = null,
+    val pendingPostChatAction: PendingPostChatAction? = null,
     val lastTurnMetrics: VoiceAudioTurnMetrics? = null,
     val isMicLive: Boolean = false,
     val isMuted: Boolean = false,

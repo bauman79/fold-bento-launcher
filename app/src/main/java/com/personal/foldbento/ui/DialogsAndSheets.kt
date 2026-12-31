@@ -51,6 +51,9 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Slider
@@ -589,10 +592,13 @@ fun AddBlockBottomSheet(
             }
 
             val options = listOf(
-                Triple(BlockType.MORI_VOICE_CARD, Icons.Rounded.RecordVoiceOver, "모리 · 음성 대화 (NEW)" to "2.5D 실사 인물 음성 위젯 · 두 번 톡톡으로 홈에서 기존 캐릭터 음성 대화 시작/종료"),
-                Triple(BlockType.PROJECT_TRACKER, Icons.Rounded.TaskAlt, "Bauman 프로젝트 진행률 (NEW)" to "진행률 링(%) · 완료 수 · 다음 단계 1탭 체크 · 마감일 표시"),
-                Triple(BlockType.UP_NEXT_TIMELINE, Icons.Rounded.Schedule, "Bauman 다음 일정 · 타임라인 (NEW)" to "카운트다운 카드 / 하루 타임라인 바 선택 (캘린더 실시간 연동)"),
-                Triple(BlockType.METRIC_COUNTER, Icons.Rounded.DonutLarge, "Bauman 목표 카운터 · 게이지 (NEW)" to "반원 아크 / 대형 % / 진행 바 선택 (칼로리·물·독서 등 1탭 기록)"),
+                Triple(BlockType.MORI_VOICE_CARD, Icons.Rounded.RecordVoiceOver, "모리 · 음성 대화 (NEW)" to "2.5D 실사 인물 음성 위젯 · 두 번 톡톡으로 홈에서 음성 대화 · 1탭 아침 브리핑"),
+                Triple(BlockType.CLIPBOARD_SNIPPETS, Icons.Rounded.ContentCopy, "자주 쓰는 문구 · 원탭 복사 (NEW)" to "계좌번호·집 주소·이메일을 매트릭스 버튼으로 1탭 복사 (마스킹 지원)"),
+                Triple(BlockType.MARKET_TICKER, Icons.Rounded.CurrencyExchange, "환율 · 시세 미니 티커 (NEW)" to "달러·엔화·유로 환율 & BTC 시세를 무료 실시간 매트릭스 숫자로 표시"),
+                Triple(BlockType.VOICE_MEMO_CARD, Icons.Rounded.Mic, "음성 → 즉시 메모 (NEW)" to "마이크 1탭으로 말하면 바로 텍스트 메모 저장 · 할일 변환 지원"),
+                Triple(BlockType.PROJECT_TRACKER, Icons.Rounded.TaskAlt, "Bauman 프로젝트 진행률" to "진행률 링(%) · 완료 수 · 다음 단계 1탭 체크 · 마감일 표시"),
+                Triple(BlockType.UP_NEXT_TIMELINE, Icons.Rounded.Schedule, "Bauman 다음 일정 · 타임라인" to "카운트다운 카드 / 하루 타임라인 바 선택 (캘린더 실시간 연동)"),
+                Triple(BlockType.METRIC_COUNTER, Icons.Rounded.DonutLarge, "Bauman 목표 카운터 · 게이지" to "반원 아크 / 대형 % / 진행 바 선택 (칼로리·물·독서 등 1탭 기록)"),
                 Triple(BlockType.HABIT_TRACKER, Icons.Rounded.GridView, "Bauman 습관 트래커 (4가지 스타일)" to "14일 도트 · 월간 스트릭 캘린더 · 원탭 스위치 · 목표 링 선택"),
                 Triple(BlockType.CLOCK_DATE, Icons.Rounded.Timer, "시계 · 날짜 (3가지 스타일)" to "디지털 텔레메트리 · 아날로그 다이얼 · 플립 데이트 선택"),
                 Triple(BlockType.WEATHER_CARD, Icons.Rounded.WbSunny, "Bauman 날씨 위젯 (2가지 스타일)" to "현재 위치 자동 연동 · 써멀 바 카드 / 슬림 컴팩트 바 선택"),
@@ -601,8 +607,8 @@ fun AddBlockBottomSheet(
                 Triple(BlockType.TODO_CARD, Icons.Rounded.CheckCircleOutline, "할 일 연동 카드 (3가지 스타일)" to "체크리스트 · 세그먼트 달성 바 · 컴팩트 리스트 선택"),
                 Triple(BlockType.FOCUS_TIMER, Icons.Rounded.Bolt, "타이머 · 알람 · 스톱워치" to "가로 스와이프 전환 · 위젯 내 시간 직접 수정 · 완료 알림음"),
                 Triple(BlockType.THEME_SWITCH, Icons.Rounded.Contrast, "테마 스위치 (2가지 스타일)" to "풀 컨트롤 패널 · 나이트 모드 슬림 스위치 선택"),
-                Triple(BlockType.QUICK_SEARCH, Icons.Rounded.Search, "유니버설 퀵 서치" to "홈에서 초성 앱 검색 · 구글/네이버 웹 검색 바로 실행"),
-                Triple(BlockType.WEB_SHORTCUT, Icons.Rounded.Link, "Bauman 듀얼 앱 키 · 바로가기 (1/4폭 NEW)" to "1/4폭 매트릭스 텍스트 버튼 · 탭 1번 앱 / ↓스와이프 2번 앱(노란 점) · 웹 URL"),
+                Triple(BlockType.QUICK_SEARCH, Icons.Rounded.Search, "유니버설 퀵 서치" to "홈에서 초성·한영오타 앱 검색 · 구글/네이버 웹 검색 바로 실행"),
+                Triple(BlockType.WEB_SHORTCUT, Icons.Rounded.Link, "Bauman 듀얼 앱 키 · 바로가기 (1/4폭)" to "1/4폭 매트릭스 텍스트 버튼 · 탭 1번 앱 / ↓스와이프 2번 앱(노란 점) · 웹 URL"),
                 Triple(BlockType.SYSTEM_WIDGET, Icons.Rounded.Widgets, "외부 안드로이드 위젯" to "네이버 캘린더·리마인더·노션 등 실제 시스템 위젯"),
                 Triple(BlockType.APP_FOLDER, Icons.Rounded.CreateNewFolder, "앱 그룹 폴더 (통합형)" to "크기·레이아웃·박스모양(정사각/원형/아이콘만) 자유 조정"),
                 Triple(BlockType.PINNED_APPS, Icons.Rounded.Apps, "고정 앱 (퀵런치)" to "전화(커스텀 전화앱)·카톡·문자 등 박스 스타일 선택"),
@@ -616,10 +622,9 @@ fun AddBlockBottomSheet(
             options.forEach { (type, icon, texts) ->
                 val highlight = type in listOf(
                     BlockType.MORI_VOICE_CARD,
-                    BlockType.PROJECT_TRACKER,
-                    BlockType.UP_NEXT_TIMELINE,
-                    BlockType.METRIC_COUNTER,
-                    BlockType.HABIT_TRACKER
+                    BlockType.CLIPBOARD_SNIPPETS,
+                    BlockType.MARKET_TICKER,
+                    BlockType.VOICE_MEMO_CARD
                 )
                 Row(
                     modifier = Modifier
@@ -876,6 +881,9 @@ fun BlockEditorBottomSheet(
                 BlockType.UP_NEXT_TIMELINE -> Icons.Rounded.Schedule to "Bauman 다음 일정 · 타임라인"
                 BlockType.METRIC_COUNTER -> Icons.Rounded.DonutLarge to "Bauman 목표 카운터 · 게이지"
                 BlockType.MORI_VOICE_CARD -> Icons.Rounded.RecordVoiceOver to "모리 · 음성 대화"
+                BlockType.CLIPBOARD_SNIPPETS -> Icons.Rounded.ContentCopy to "자주 쓰는 문구 · 원탭 복사"
+                BlockType.MARKET_TICKER -> Icons.Rounded.CurrencyExchange to "환율 · 시세 미니 티커"
+                BlockType.VOICE_MEMO_CARD -> Icons.Rounded.Mic to "음성 → 즉시 메모"
             }
             val currentTitlePreview = block.title.replace("\n", " ").trim().takeIf { it.isNotBlank() && it != widgetTypeName }
                 ?: block.widgetLabel.takeIf { it.isNotBlank() }
@@ -1810,6 +1818,9 @@ fun BlockEditorBottomSheet(
                 BlockType.UP_NEXT_TIMELINE,
                 BlockType.METRIC_COUNTER,
                 BlockType.MORI_VOICE_CARD,
+                BlockType.CLIPBOARD_SNIPPETS,
+                BlockType.MARKET_TICKER,
+                BlockType.VOICE_MEMO_CARD,
                 BlockType.QUICK_SEARCH -> BlockEditorExtendedTypeContent(
                     block = block,
                     installedApps = installedApps,
@@ -2601,6 +2612,143 @@ private fun BlockEditorExtendedTypeContent(
                     }
                 }
 
+                BlockType.CLIPBOARD_SNIPPETS -> {
+                    var newLabel by remember(block.id) { mutableStateOf("") }
+                    var newVal by remember(block.id) { mutableStateOf("") }
+                    var newMasked by remember(block.id) { mutableStateOf(false) }
+
+                    OutlinedTextField(
+                        value = block.title,
+                        onValueChange = { onUpdateBlock(block.copy(title = it)) },
+                        label = { Text("위젯 제목") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("항목 추가 (기기 내부에만 저장)", color = colors.muted, fontSize = 11.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = newLabel,
+                            onValueChange = { newLabel = it.take(20) },
+                            label = { Text("이름", fontSize = 11.sp) },
+                            placeholder = { Text("예: 계좌번호", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = newVal,
+                            onValueChange = { newVal = it.take(120) },
+                            label = { Text("복사할 내용", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Switch(checked = newMasked, onCheckedChange = { newMasked = it })
+                            Text("화면 마스킹 (••••)", color = colors.ink, fontSize = 11.5.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (newLabel.isNotBlank() && newVal.isNotBlank()) {
+                                    val item = com.personal.foldbento.model.ClipboardSnippetItem(
+                                        id = java.util.UUID.randomUUID().toString(),
+                                        label = newLabel.trim(),
+                                        value = newVal.trim(),
+                                        masked = newMasked
+                                    )
+                                    onUpdateBlock(block.copy(clipboardSnippets = block.clipboardSnippets + item))
+                                    newLabel = ""
+                                    newVal = ""
+                                    newMasked = false
+                                }
+                            },
+                            enabled = newLabel.isNotBlank() && newVal.isNotBlank()
+                        ) { Text("추가", fontSize = 11.5.sp) }
+                    }
+                    block.clipboardSnippets.forEach { sn ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(sn.label, color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (sn.masked) "••••${sn.value.takeLast(4)}" else sn.value, color = colors.muted, fontSize = 10.5.sp, maxLines = 1)
+                            }
+                            IconButton(
+                                onClick = {
+                                    onUpdateBlock(block.copy(clipboardSnippets = block.clipboardSnippets.filterNot { it.id == sn.id }))
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, "삭제", tint = colors.muted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                BlockType.MARKET_TICKER -> {
+                    OutlinedTextField(
+                        value = block.title,
+                        onValueChange = { onUpdateBlock(block.copy(title = it)) },
+                        label = { Text("위젯 제목") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("표시할 환율 · 시세 선택", color = colors.muted, fontSize = 11.5.sp)
+                    val curSyms = block.marketSymbols.ifEmpty { com.personal.foldbento.data.MarketTickerRepository.ALL_SUPPORTED_SYMBOLS }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        com.personal.foldbento.data.MarketTickerRepository.ALL_SUPPORTED_SYMBOLS.forEach { sym ->
+                            val selected = sym in curSyms
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) colors.darkCard else colors.surface)
+                                    .border(1.dp, if (selected) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val next = if (selected) (curSyms - sym).ifEmpty { listOf(sym) } else curSyms + sym
+                                        onUpdateBlock(block.copy(marketSymbols = next))
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = sym.substringBefore("/"),
+                                    color = if (selected) colors.darkCardFg else colors.ink,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                BlockType.VOICE_MEMO_CARD -> {
+                    OutlinedTextField(
+                        value = block.title,
+                        onValueChange = { onUpdateBlock(block.copy(title = it)) },
+                        label = { Text("위젯 제목") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { onUpdateBlock(block.copy(voiceMemoEntries = emptyList())) },
+                        enabled = block.voiceMemoEntries.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("저장된 음성 메모 전체 비우기 (${block.voiceMemoEntries.size}건)", fontSize = 11.5.sp) }
+                }
+
                 BlockType.QUICK_SEARCH -> {
                     OutlinedTextField(
                         value = block.title,
@@ -2687,6 +2835,15 @@ fun SettingsBottomSheet(
     onOpenHomeSettings: () -> Unit,
     dockSwipeMode: Boolean = false,
     onToggleDockSwipeMode: (Boolean) -> Unit = {},
+    monochromeAppIcons: Boolean = false,
+    onToggleMonochromeAppIcons: (Boolean) -> Unit = {},
+    layoutPresets: List<com.personal.foldbento.model.LayoutPresetSlot> = emptyList(),
+    onSaveLayoutPreset: (String, String) -> Unit = { _, _ -> },
+    onLoadLayoutPreset: (String) -> Unit = {},
+    autoTimeRoutineEnabled: Boolean = false,
+    autoMorningTabId: String = "",
+    autoEveningTabId: String = "",
+    onUpdateAutoTimeRoutine: (Boolean, String, String) -> Unit = { _, _, _ -> },
     appUpdateUi: com.personal.foldbento.data.AppUpdateUiState = com.personal.foldbento.data.AppUpdateUiState(),
     onCheckAppUpdate: () -> Unit = {},
     onDownloadInstallUpdate: () -> Unit = {},
@@ -2850,6 +3007,28 @@ fun SettingsBottomSheet(
                                     }
                                 }
                             }
+                        }
+
+                        // Monochrome Matrix App Icons
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface)
+                                .border(1.dp, if (monochromeAppIcons) colors.accent else colors.border, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("앱 아이콘 매트릭스 모노크롬 필터", color = colors.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (monochromeAppIcons) "ON · 모든 외부 앱 아이콘을 흑백 매트릭스 톤으로 통일" else "OFF · 원본 컬러 아이콘 표시",
+                                    color = if (monochromeAppIcons) colors.accent else colors.muted,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                            Switch(checked = monochromeAppIcons, onCheckedChange = onToggleMonochromeAppIcons)
                         }
 
                         // Card Surface, Spacing & App Box Shape
@@ -3306,6 +3485,114 @@ fun SettingsBottomSheet(
                                 )
                             }
                             Switch(checked = dockSwipeMode, onCheckedChange = onToggleDockSwipeMode)
+                        }
+
+                        // Layout Presets (A / B / C)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("레이아웃 프리셋 슬롯 (A · B · C)", color = colors.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text("업무용 · 휴일용 · 미니멀 홈 배치를 통째로 저장하고 1탭 전환", color = colors.muted, fontSize = 10.5.sp)
+                            val slots = listOf("A" to "A · 업무", "B" to "B · 휴일", "C" to "C · 미니멀")
+                            slots.forEach { (slotId, slotName) ->
+                                val saved = layoutPresets.firstOrNull { it.slotId == slotId }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surfaceAlt)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(slotName, color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = if (saved != null) "저장됨 (${saved.blocks.size}개 위젯)" else "비어 있음",
+                                            color = if (saved != null) colors.accent else colors.muted,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = { onSaveLayoutPreset(slotId, slotName) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) { Text("저장", fontSize = 11.sp) }
+                                        Button(
+                                            onClick = { onLoadLayoutPreset(slotId) },
+                                            enabled = saved != null,
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) { Text("불러오기", fontSize = 11.sp) }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Smart Time-Based Routine (Auto Light/Dark + Optional Tab)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface)
+                                .border(1.dp, if (autoTimeRoutineEnabled) colors.accent else colors.border, RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("시간대 자동 테마 · 탭 루틴", color = colors.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("07~19시 라이트 · 19~07시 다크 모드 자동 전환", color = colors.muted, fontSize = 10.5.sp)
+                                }
+                                Switch(
+                                    checked = autoTimeRoutineEnabled,
+                                    onCheckedChange = { on -> onUpdateAutoTimeRoutine(on, autoMorningTabId, autoEveningTabId) }
+                                )
+                            }
+                            if (autoTimeRoutineEnabled) {
+                                val homeTabs = tabs.filterNot { it.isAppsDrawer }
+                                Text("오전·주간 자동 시작 탭", color = colors.muted, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                    (listOf("" to "유지") + homeTabs.map { it.id to it.title }).forEach { (id, label) ->
+                                        val active = autoMorningTabId == id
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (active) colors.darkCard else colors.surfaceAlt)
+                                                .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(9.dp))
+                                                .clickable { onUpdateAutoTimeRoutine(true, id, autoEveningTabId) }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) { Text(label, color = if (active) colors.darkCardFg else colors.ink, fontSize = 10.5.sp, maxLines = 1) }
+                                    }
+                                }
+                                Text("저녁·야간 자동 시작 탭", color = colors.muted, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                                    (listOf("" to "유지") + homeTabs.map { it.id to it.title }).forEach { (id, label) ->
+                                        val active = autoEveningTabId == id
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (active) colors.darkCard else colors.surfaceAlt)
+                                                .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(9.dp))
+                                                .clickable { onUpdateAutoTimeRoutine(true, autoMorningTabId, id) }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) { Text(label, color = if (active) colors.darkCardFg else colors.ink, fontSize = 10.5.sp, maxLines = 1) }
+                                    }
+                                }
+                            }
                         }
 
                         // Tab Management

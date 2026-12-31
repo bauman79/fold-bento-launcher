@@ -80,6 +80,12 @@ private object AppIconBitmapCache {
     }
 }
 
+val LocalMonochromeAppIcons = androidx.compose.runtime.compositionLocalOf { false }
+
+private val MONOCHROME_ICON_FILTER = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }
+)
+
 @Composable
 fun AppIconImage(
     drawable: Drawable?,
@@ -87,6 +93,7 @@ fun AppIconImage(
     size: Dp = 44.dp
 ) {
     val colors = LocalBentoColors.current
+    val monochrome = LocalMonochromeAppIcons.current
     val imageBitmap: ImageBitmap? = remember(drawable) {
         drawable?.let { AppIconBitmapCache.getOrRender(it) }
     }
@@ -94,6 +101,7 @@ fun AppIconImage(
         Image(
             bitmap = imageBitmap,
             contentDescription = label,
+            colorFilter = if (monochrome) MONOCHROME_ICON_FILTER else null,
             modifier = Modifier
                 .size(size)
                 .clip(RoundedCornerShape(14.dp))

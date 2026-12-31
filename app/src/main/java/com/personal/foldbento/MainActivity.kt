@@ -330,7 +330,10 @@ class MainActivity : ComponentActivity() {
                 darkModeOption = state.darkMode,
                 cardSurfaceStyle = state.cardSurfaceStyle
             ) {
-                LauncherRootScreen(
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.personal.foldbento.ui.LocalMonochromeAppIcons provides state.monochromeAppIcons
+                ) {
+                    LauncherRootScreen(
                     viewModel = viewModel,
                     foldMode = foldMode,
                     state = state,
@@ -398,6 +401,7 @@ class MainActivity : ComponentActivity() {
                         runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
                     }
                 )
+                }
             }
         }
     }
@@ -410,6 +414,8 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.refreshCalendarEvents()
         viewModel.refreshAllWeatherBlocks()
+        viewModel.refreshMarketTicker()
+        viewModel.applyAutoTimeRoutineIfNeeded()
     }
 
     override fun onResume() {
@@ -573,6 +579,9 @@ private fun PackedRow.stretchPriority(): Int {
             BlockType.UP_NEXT_TIMELINE -> 3
             BlockType.METRIC_COUNTER -> 3
             BlockType.MORI_VOICE_CARD -> 3
+            BlockType.CLIPBOARD_SNIPPETS -> 3
+            BlockType.VOICE_MEMO_CARD -> 3
+            BlockType.MARKET_TICKER -> 2
             BlockType.CLOCK_DATE -> 2
             BlockType.MEDIA_PLAYER -> 2
             BlockType.SYSTEM_WIDGET -> 1
@@ -795,6 +804,8 @@ private fun LauncherRootScreen(
     val updateUi by viewModel.updateUiState.collectAsState()
     val moriActiveTurn by viewModel.moriActiveTurn.collectAsState()
     val isAudioRecordCapturing by viewModel.isMicActivelyCapturing.collectAsState()
+    val marketTicker by viewModel.marketTicker.collectAsState()
+    val voiceMemoryEntries by viewModel.voiceMemoryEntries.collectAsState()
     val cardGap = state.cardSpacingMode.gapDp.dp
 
     var showAddSheet by remember { mutableStateOf(false) }
@@ -1146,7 +1157,15 @@ private fun LauncherRootScreen(
                                                 showVoiceSettingsSheet = true
                                             }
                                         },
-                                        onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") }
+                                        onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") },
+                                        onMorningBriefing = { viewModel.speakMorningBriefingNow() },
+                                        marketTickerSnapshot = marketTicker,
+                                        hasMicPermission = hasMicPermission,
+                                        onRequestMicPermission = onRequestMicPermission,
+                                        onRefreshMarketTicker = { viewModel.refreshMarketTicker() },
+                                        onAddVoiceMemo = { id, txt -> viewModel.addVoiceMemoEntry(id, txt) },
+                                        onDeleteVoiceMemo = { id, entryId -> viewModel.deleteVoiceMemoEntry(id, entryId) },
+                                        onCopyFeedback = { msg -> viewModel.showToast(msg) }
                                     )
                                 }
                             }
@@ -1856,6 +1875,95 @@ private fun LauncherRootScreen(
                     }
                 }
             }
+
+            // v4.0: AI 대화 종료 후 원탭 액션 카드 (+ 할일 / + 메모 / 닫기)
+            val postChatAction = voiceUi.pendingPostChatAction
+            if (postChatAction != null &&
+                !editMode &&
+                !activeTab.isAppsDrawer &&
+                !voiceUi.sessionState.isActive
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(
+                            top = with(LocalDensity.current) { statusBarTopPx.toDp() } +
+                                if (updateUi.latestRelease != null && !updateUi.bannerDismissed) 52.dp else 8.dp,
+                            start = 14.dp,
+                            end = 14.dp
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.darkCard.copy(alpha = 0.96f),
+                    border = androidx.compose.foundation.BorderStroke(1.2.dp, colors.accent.copy(alpha = 0.75f)),
+                    shadowElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "AI 대화 기록 · ${postChatAction.summaryText}",
+                                color = colors.darkCardFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.accent)
+                                    .clickable { viewModel.savePostChatAsTodo() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "+ 할일",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.darkCardFg.copy(alpha = 0.14f))
+                                    .clickable { viewModel.savePostChatAsMemo() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "+ 메모",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.darkCardFg
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.dismissPostChatAction() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "닫기",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.darkCardFg.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1916,6 +2024,7 @@ private fun LauncherRootScreen(
                             BlockType.CUSTOM_TITLE, BlockType.WEATHER_CARD,
                             BlockType.DDAY_CARD, BlockType.MEMO_CARD,
                             BlockType.HABIT_TRACKER, BlockType.WEB_SHORTCUT,
+                            BlockType.CLIPBOARD_SNIPPETS,
                             BlockType.PROJECT_TRACKER, BlockType.UP_NEXT_TIMELINE,
                             BlockType.METRIC_COUNTER
                         )
@@ -2040,6 +2149,17 @@ private fun LauncherRootScreen(
             appUpdateUi = updateUi,
             onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false) },
             onDownloadInstallUpdate = { viewModel.downloadAndInstallAppUpdate() },
+            monochromeAppIcons = state.monochromeAppIcons,
+            onToggleMonochromeAppIcons = { viewModel.setMonochromeAppIcons(it) },
+            layoutPresets = state.layoutPresets,
+            onSaveLayoutPreset = { slotId, defaultName -> viewModel.saveLayoutPreset(slotId, defaultName) },
+            onLoadLayoutPreset = { slotId -> viewModel.loadLayoutPreset(slotId) },
+            autoTimeRoutineEnabled = state.autoTimeRoutineEnabled,
+            autoMorningTabId = state.autoMorningTabId,
+            autoEveningTabId = state.autoEveningTabId,
+            onUpdateAutoTimeRoutine = { enabled, morningTab, eveningTab ->
+                viewModel.updateAutoTimeRoutine(enabled, morningTab, eveningTab)
+            },
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -2058,6 +2178,7 @@ private fun LauncherRootScreen(
             visibleCalendars = visibleCalendars,
             verifyFeedback = voiceVerifyFeedback,
             memoryCount = voiceMemoryCount,
+            memoryEntries = voiceMemoryEntries,
             localModelImportProgress = localModelImportProgress,
             onUpdateSettings = { viewModel.updateVoiceSettings(it) },
             onSaveApiKey = { provider, key -> viewModel.saveVoiceApiKey(provider, key) },
@@ -2069,6 +2190,8 @@ private fun LauncherRootScreen(
             onRequestCalendarPermission = onRequestCalendarPermission,
             onRefreshCalendars = { viewModel.refreshVisibleDeviceCalendars() },
             onClearConversationMemory = { viewModel.clearVoiceConversationMemory() },
+            onToggleMemoryPin = { viewModel.toggleVoiceMemoryPin(it) },
+            onDeleteMemoryEntry = { viewModel.deleteVoiceMemoryEntry(it) },
             onTestSpeaker = { viewModel.testVoiceSpeaker() },
             onEnableCompanion = { viewModel.setCompanionEnabled(true) },
             onDismiss = { showVoiceSettingsSheet = false }

@@ -70,6 +70,9 @@ class VoiceSessionController(
     private val _memoryCount = MutableStateFlow(0)
     val memoryCount: StateFlow<Int> = _memoryCount.asStateFlow()
 
+    private val _memoryEntries = MutableStateFlow<List<ConversationMemoryEntry>>(emptyList())
+    val memoryEntries: StateFlow<List<ConversationMemoryEntry>> = _memoryEntries.asStateFlow()
+
     private val sessionSeq = AtomicLong(0L)
     private val turnSeq = AtomicLong(0L)
     private var activeClient: RealtimeVoiceClient? = null
@@ -106,13 +109,65 @@ class VoiceSessionController(
     }
 
     fun refreshMemoryCount() {
-        _memoryCount.value = memoryStore?.listValidMemories(nowMillisProvider())?.size ?: 0
+        val list = memoryStore?.listValidMemories(nowMillisProvider())?.sortedWith(
+            compareByDescending<ConversationMemoryEntry> { it.pinned }.thenByDescending { it.createdAtMillis }
+        ).orEmpty()
+        _memoryEntries.value = list
+        _memoryCount.value = list.size
+    }
+
+    fun toggleMemoryPin(id: String) {
+        memoryStore?.togglePin(id)
+        refreshMemoryCount()
+    }
+
+    fun deleteMemoryEntry(id: String) {
+        memoryStore?.deleteById(id)
+        refreshMemoryCount()
     }
 
     fun clearAllConversationMemory(): Int {
         val cleared = memoryStore?.clearAll() ?: 0
         refreshMemoryCount()
         return cleared
+    }
+
+    fun dismissPostChatAction() {
+        if (_uiState.value.pendingPostChatAction != null) {
+            _uiState.value = _uiState.value.copy(pendingPostChatAction = null)
+        }
+    }
+
+    /**
+     * One-tap zero-API-cost morning/daily briefing played through the shared AudioTrack + MoriTurn
+     * 60fps lip-sync pipeline (without opening the microphone).
+     */
+    fun speakOneShotBriefing(text: String, outputGain: Float = 1.25f) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        synchronized(sessionLock) {
+            if (_uiState.value.sessionState.isActive) {
+                stopSessionInternal("briefing_override")
+            }
+            val sid = sessionSeq.incrementAndGet()
+            audioEngine.setOutputGain(outputGain)
+            _uiState.value = _uiState.value.copy(
+                sessionState = VoiceSessionState.LOCAL_SPEAKING,
+                activeProvider = VoiceProvider.LOCAL_GEMMA,
+                isMicLive = false,
+                subtitleText = clean.take(140),
+                sessionId = sid
+            )
+            audioEngine.speakLocalKorean(clean) {
+                if (sid == sessionSeq.get()) {
+                    _uiState.value = _uiState.value.copy(
+                        sessionState = VoiceSessionState.IDLE,
+                        isMicLive = false,
+                        amplitude = 0f
+                    )
+                }
+            }
+        }
     }
 
     fun approvePendingCalendarMutation(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
@@ -347,9 +402,11 @@ class VoiceSessionController(
         currentTurnUsedPrivateSchedule = false
         scheduleLocalModelIdleUnload()
         val preservedPopup = _uiState.value.nearbyPlacesPopup
+        val preservedPostAction = _uiState.value.pendingPostChatAction
         _uiState.value = VoiceUiSnapshot(
             sessionState = VoiceSessionState.IDLE,
-            nearbyPlacesPopup = preservedPopup
+            nearbyPlacesPopup = preservedPopup,
+            pendingPostChatAction = preservedPostAction
         )
     }
 
@@ -469,6 +526,23 @@ class VoiceSessionController(
                 memoryStore.recordTurn(uText, aText, nowMillisProvider())
                 refreshMemoryCount()
             }
+        }
+        val uSummary = currentUserTranscript.toString().trim()
+        val aSummary = currentAssistantTranscript.toString().trim()
+        if (aSummary.length >= 12 && !currentTurnUsedPrivateSchedule) {
+            val todoCandidate = (uSummary.takeIf { it.length in 3..45 } ?: aSummary.take(45)).trim()
+            val memoCandidate = buildString {
+                if (uSummary.isNotBlank()) append("Q: ").append(uSummary.take(80)).append("\n")
+                append("A: ").append(aSummary.take(180))
+            }.trim()
+            _uiState.value = _uiState.value.copy(
+                pendingPostChatAction = PendingPostChatAction(
+                    id = "post_${nowMillisProvider()}",
+                    summaryText = aSummary.take(90),
+                    suggestedTodo = todoCandidate,
+                    suggestedMemo = memoCandidate
+                )
+            )
         }
         currentUserTranscript.clear()
         currentAssistantTranscript.clear()
@@ -1110,6 +1184,18 @@ class VoiceSessionController(
         if (saveMemory && activeSettings.conversationMemoryEnabled && memoryStore != null) {
             memoryStore.recordTurn(userText, replyText, nowMillisProvider())
             refreshMemoryCount()
+        }
+        if (saveMemory && replyText.trim().length >= 10) {
+            val uClean = userText.trim()
+            val aClean = replyText.trim()
+            _uiState.value = _uiState.value.copy(
+                pendingPostChatAction = PendingPostChatAction(
+                    id = "post_${nowMillisProvider()}",
+                    summaryText = aClean.take(90),
+                    suggestedTodo = (uClean.takeIf { it.length in 3..45 } ?: aClean.take(45)),
+                    suggestedMemo = "Q: ${uClean.take(80)}\nA: ${aClean.take(180)}"
+                )
+            )
         }
         _uiState.value = _uiState.value.copy(
             sessionState = VoiceSessionState.LOCAL_SPEAKING,
