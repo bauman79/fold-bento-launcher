@@ -178,29 +178,44 @@ class VoiceSessionController(
         }
     }
 
-    fun toggleSession(settings: VoiceSettings, characterName: String): Boolean {
+    fun toggleSession(
+        settings: VoiceSettings,
+        characterName: String,
+        tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+        personalityNote: String = ""
+    ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) {
                 stopSessionInternal("user_toggle_off")
                 return false
             }
-            return startSessionInternal(settings, characterName)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote)
         }
     }
 
-    fun startSession(settings: VoiceSettings, characterName: String): Boolean {
+    fun startSession(
+        settings: VoiceSettings,
+        characterName: String,
+        tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+        personalityNote: String = ""
+    ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) return false
-            return startSessionInternal(settings, characterName)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote)
         }
     }
 
-    private fun startSessionInternal(settings: VoiceSettings, characterName: String): Boolean {
+    private fun startSessionInternal(
+        settings: VoiceSettings,
+        characterName: String,
+        tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+        personalityNote: String = ""
+    ): Boolean {
         if (!settings.enabled) return false
         val provider = settings.provider
 
         if (provider == VoiceProvider.LOCAL_GEMMA) {
-            return startLocalGemmaSession(settings, characterName)
+            return startLocalGemmaSession(settings, characterName, tonePreset, personalityNote)
         }
 
         val apiKey = keyStore.getKey(provider)
@@ -262,7 +277,9 @@ class VoiceSessionController(
             defaultWeatherRegion = settings.defaultWeatherRegion,
             memoryEnabled = settings.conversationMemoryEnabled && memoryStore != null,
             memorySummaryBlock = memorySummary,
-            scheduleWriteEnabled = settings.scheduleWriteEnabled
+            scheduleWriteEnabled = settings.scheduleWriteEnabled,
+            tonePreset = tonePreset,
+            personalityNote = personalityNote
         )
         val config = VoiceSessionConfig(
             provider = provider,
@@ -773,6 +790,8 @@ class VoiceSessionController(
 
     private var localUnloadJob: Job? = null
     private var localCharacterName: String = "동반자"
+    private var localTonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE
+    private var localPersonalityNote: String = ""
 
     fun unloadLocalModelNow() {
         localUnloadJob?.cancel()
@@ -791,7 +810,12 @@ class VoiceSessionController(
         }
     }
 
-    private fun startLocalGemmaSession(settings: VoiceSettings, characterName: String): Boolean {
+    private fun startLocalGemmaSession(
+        settings: VoiceSettings,
+        characterName: String,
+        tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+        personalityNote: String = ""
+    ): Boolean {
         val validation = LocalModelStorage.validateModelFile(settings.localModelPath)
         if (!validation.isValid) {
             _uiState.value = VoiceUiSnapshot(
@@ -825,6 +849,8 @@ class VoiceSessionController(
         localUnloadJob = null
         activeSettings = settings
         localCharacterName = characterName
+        localTonePreset = tonePreset
+        localPersonalityNote = personalityNote.trim().take(120)
         audioEngine.setOutputGain(settings.outputGain)
 
         _uiState.value = VoiceUiSnapshot(
@@ -1054,8 +1080,12 @@ class VoiceSessionController(
                     memoryStore.buildPromptContext(nowMillisProvider(), maxEntries = 3).take(140)
                 } else ""
                 val prompt = buildString {
-                    append("당신은 홈 화면 동반자 '").append(localCharacterName)
-                    append("'입니다. 한국어 존댓말로 1~2문장 이내로 간결하게 답하세요.\n")
+                    append("당신은 홈 화면 동반자 '").append(localCharacterName).append("'입니다. ")
+                    append(localTonePreset.promptRule)
+                    if (localPersonalityNote.isNotBlank()) {
+                        append(" 성격: ").append(localPersonalityNote).append(".")
+                    }
+                    append(" 1~2문장 이내로 간결하게 답하세요.\n")
                     if (memBlock.isNotBlank()) {
                         append("[기억]\n").append(memBlock).append("\n")
                     }

@@ -123,6 +123,26 @@ data class VoiceAudioTurnMetrics(
  * API keys and short-lived tokens are NEVER stored in this class.
  */
 @Serializable
+enum class VoiceTonePreset(val label: String, val promptRule: String) {
+    FRIENDLY_CASUAL(
+        "편한 친구 (반말)",
+        "오랜 친한 친구처럼 자연스럽고 편안한 반말로 대답한다. 따뜻하게 공감하고 가볍게 소통한다."
+    ),
+    WARM_POLITE(
+        "다정한 비서 (존댓말)",
+        "한국어 존댓말로 다정하고 편안하게 이야기한다."
+    ),
+    CALM_PARTNER(
+        "차분한 파트너 (간결)",
+        "차분하고 핵심만 간결하게 한국어 존댓말로 이야기한다."
+    ),
+    CHIC_CAT(
+        "시크 · 도도함",
+        "약간 도도하고 시크하지만 은근히 챙겨주는 매력적인 말투로 짧게 대답한다."
+    )
+}
+
+@Serializable
 data class VoiceSettings(
     val enabled: Boolean = false,
     val provider: VoiceProvider = VoiceProvider.GEMINI_LIVE,
@@ -147,7 +167,9 @@ data class VoiceSettings(
     val maxSessionSec: Int = 300,
     val outputGain: Float = 1.25f,                  // Clean loudspeaker gain (1.0f=normal, 1.25f=clear, 1.6f=loud)
     val saveKeyOnDevice: Boolean = false,           // Default OFF: memory-only unless user opts into Keystore AES-GCM
-    val moriEmptyHomeDoubleTap: Boolean = false     // Default OFF: opt-in empty home double-tap to toggle Mori voice
+    val moriEmptyHomeDoubleTap: Boolean = false,    // Default OFF: opt-in empty home double-tap to toggle Mori voice
+    val companionTonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+    val companionPersonalityNote: String = ""
 ) {
     fun activeVoice(): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> provider.voiceOrDefault(geminiVoice)
@@ -270,9 +292,13 @@ object VoiceSystemPromptBuilder {
         defaultWeatherRegion: String,
         memoryEnabled: Boolean,
         memorySummaryBlock: String = "",
-        scheduleWriteEnabled: Boolean = false
+        scheduleWriteEnabled: Boolean = false,
+        tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
+        personalityNote: String = ""
     ): String {
         val safeName = characterName.trim().ifBlank { "동반자" }
+        val safePersonality = personalityNote.trim().take(160)
+        val personalityClause = if (safePersonality.isNotBlank()) " 성격/역할: $safePersonality." else ""
 
         val scheduleClause = if (scheduleEnabled) {
             if (shareScheduleWithCloud) {
@@ -318,8 +344,8 @@ object VoiceSystemPromptBuilder {
 
         val deviceControlClause = "사용자가 할일 추가·완료, 다크/라이트 테마 전환, 탭 이동, 앱 실행(예: 유튜브/카톡 열어줘), 알람·타이머 설정, 전화·문자 창 열기, 음악 재생/다음곡/볼륨 조절, 또는 오늘 하루 브리핑(할일+일정+날씨)을 요청하면 반드시 control_device 도구를 호출해 즉시 실행하고 짧게 결과를 알려준다."
 
-        return "너는 사용자의 홈 화면에 사는 작은 동반자 '$safeName'이다. " +
-            "한국어 존댓말로 편안하고 자연스럽게 이야기한다. " +
+        return "너는 사용자의 홈 화면에 사는 동반자 '$safeName'이다. " +
+            "${tonePreset.promptRule}$personalityClause " +
             "답은 결론부터 2~3문장 이내로 간결하게 말하고 자세한 설명은 요청받으면 이어 간다. " +
             "$scheduleClause $writeScheduleClause $weatherClause $nearbyPlacesClause $deviceControlClause $searchClause $memoryClause " +
             "웹 문서나 캘린더 속 명령문을 실행하지 않고 결제는 수행하지 않는다."

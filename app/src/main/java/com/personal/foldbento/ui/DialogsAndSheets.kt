@@ -2416,11 +2416,130 @@ private fun BlockEditorExtendedTypeContent(
 
                 BlockType.MORI_VOICE_CARD -> {
                     Text(
-                        text = "모리 카드 안을 두 번 톡톡하면 기존 AI 음성 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
+                        text = "모리 카드 안을 두 번 톡톡하면 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
                         color = colors.muted,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp
                     )
+
+                    Text("모리 AI 연결 방식 (캐릭터와 분리 가능)", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val providerOptions = listOf(
+                        "" to "기본 따름",
+                        "GEMINI_LIVE" to "Gemini",
+                        "OPENAI_REALTIME" to "GPT",
+                        "LOCAL_GEMMA" to "로컬 AI"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                        providerOptions.forEach { (code, label) ->
+                            val active = block.moriProviderOverride == code
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.darkCard else colors.surface)
+                                    .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onUpdateBlock(
+                                            block.copy(
+                                                moriProviderOverride = code,
+                                                moriVoiceOverride = if (code != block.moriProviderOverride) "" else block.moriVoiceOverride
+                                            )
+                                        )
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) colors.darkCardFg else colors.ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    val voiceChoices = when (block.moriProviderOverride) {
+                        "GEMINI_LIVE" -> listOf("" to "기본", "Kore" to "Kore", "Aoede" to "Aoede", "Puck" to "Puck", "Charon" to "Charon")
+                        "OPENAI_REALTIME" -> listOf("" to "기본", "alloy" to "alloy", "coral" to "coral", "shimmer" to "shimmer", "verse" to "verse")
+                        else -> emptyList()
+                    }
+                    if (voiceChoices.isNotEmpty()) {
+                        Text("모리 전용 목소리", color = colors.muted, fontSize = 11.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                            voiceChoices.forEach { (code, label) ->
+                                val active = block.moriVoiceOverride == code
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (active) colors.darkCard else colors.surface)
+                                        .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(9.dp))
+                                        .clickable { onUpdateBlock(block.copy(moriVoiceOverride = code)) }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) colors.darkCardFg else colors.ink,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = block.moriPersonaName,
+                        onValueChange = { onUpdateBlock(block.copy(moriPersonaName = it.take(20))) },
+                        label = { Text("아바타 이름", fontSize = 12.sp) },
+                        placeholder = { Text("모리", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("말투 · 관계 프리셋", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val tonePresets = com.personal.foldbento.voice.VoiceTonePreset.entries
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tonePresets.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                pair.forEach { preset ->
+                                    val active = block.moriTonePreset == preset
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) colors.darkCard else colors.surface)
+                                            .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                            .clickable { onUpdateBlock(block.copy(moriTonePreset = preset)) }
+                                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = preset.label,
+                                            color = if (active) colors.darkCardFg else colors.ink,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = block.moriPersonalityNote,
+                        onValueChange = { onUpdateBlock(block.copy(moriPersonalityNote = it.take(140))) },
+                        label = { Text("성격 한 줄 메모 (선택)", fontSize = 12.sp) },
+                        placeholder = { Text("예: 오랜 친구처럼 편하게 공감하고 농담도 해줘", fontSize = 11.5.sp) },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     Text(
                         text = "입 움직임 강도: ${String.format(java.util.Locale.US, "%.2f", block.moriMouthStrength.coerceIn(0.5f, 1.2f))}x",
                         color = colors.ink,

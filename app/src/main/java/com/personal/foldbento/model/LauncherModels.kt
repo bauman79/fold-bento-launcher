@@ -312,7 +312,12 @@ data class DashboardBlock(
     // MORI_VOICE_CARD
     val moriMouthStrength: Float = 1.0f,
     val moriReducedMotion: Boolean = false,
-    val moriSyncOffsetMs: Int = 0
+    val moriSyncOffsetMs: Int = 0,
+    val moriPersonaName: String = "모리",
+    val moriTonePreset: com.personal.foldbento.voice.VoiceTonePreset = com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE,
+    val moriPersonalityNote: String = "",
+    val moriProviderOverride: String = "", // "" = inherit global, "GEMINI_LIVE", "OPENAI_REALTIME", "LOCAL_GEMMA"
+    val moriVoiceOverride: String = ""     // "" = inherit global voice for selected provider
 ) {
     /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
     fun gridUnits(): Int = when (widthSpan) {

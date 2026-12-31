@@ -472,6 +472,60 @@ fun VoiceSettingsBottomSheet(
                             }
                         }
 
+                        // Companion (Robot/Cat) Persona — independent from Mori widget override
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cardBg)
+                                .border(1.dp, borderCol, RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("로봇 · 고양이 말투 및 성격", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "모리 아바타의 AI(온라인/로컬)·이름·말투는 모리 위젯 편집에서 따로 설정할 수 있습니다.",
+                                color = colors.muted,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VoiceTonePreset.entries.chunked(2).forEach { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                        pair.forEach { preset ->
+                                            val active = settings.companionTonePreset == preset
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(if (active) colors.darkCard else colors.surfaceAlt)
+                                                    .border(1.dp, if (active) colors.accent else borderCol, RoundedCornerShape(9.dp))
+                                                    .clickable { onUpdateSettings { it.copy(companionTonePreset = preset) } }
+                                                    .padding(vertical = 7.dp, horizontal = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = preset.label,
+                                                    color = if (active) colors.darkCardFg else colors.ink,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = settings.companionPersonalityNote,
+                                onValueChange = { txt -> onUpdateSettings { it.copy(companionPersonalityNote = txt.take(140)) } },
+                                label = { Text("로봇 · 고양이 성격 한 줄 메모 (선택)", fontSize = 11.5.sp) },
+                                placeholder = { Text("예: 깔끔하고 유능한 비서처럼 답해줘", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
                         // Voice Tone, Speaker Gain & Test
                         Column(
                             modifier = Modifier

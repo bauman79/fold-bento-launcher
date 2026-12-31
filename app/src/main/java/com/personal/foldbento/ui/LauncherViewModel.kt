@@ -1412,15 +1412,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             chosen.label
         }
         voiceOwnedByMori = false
-        voiceSessionController.toggleSession(st.voiceSettings, name)
+        voiceSessionController.toggleSession(
+            settings = st.voiceSettings,
+            characterName = name,
+            tonePreset = st.voiceSettings.companionTonePreset,
+            personalityNote = st.voiceSettings.companionPersonalityNote
+        )
     }
 
     /**
      * Single shared-controller toggle invoked by MoriWidget double-tap, accessibility click,
-     * or opt-in empty-home double-tap. Debounces rapid taps and never starts a session when
-     * voice is disabled, unconfigured, or mic permission is missing.
+     * or opt-in empty-home double-tap. Resolves per-widget AI provider/voice/persona overrides,
+     * debounces rapid taps, and never starts a session when disabled, unconfigured, or mic denied.
      */
-    fun toggleMoriVoiceConversation(onNeedsSetup: (String) -> Unit = {}): Boolean {
+    fun toggleMoriVoiceConversation(
+        blockId: String? = null,
+        onNeedsSetup: (String) -> Unit = {}
+    ): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastMoriToggleMs < 350L) return false
         lastMoriToggleMs = now
@@ -1436,11 +1444,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             onNeedsSetup("AI 음성 대화가 꺼져 있습니다. 설정에서 켜주세요.")
             return false
         }
-        if (!voiceSessionController.isReadyForDoubleTap(st.voiceSettings)) {
-            val msg = if (st.voiceSettings.provider == com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA) {
-                "로컬 AI 모델 파일이 연결되지 않았습니다. 음성 설정에서 모델을 선택해 주세요."
+
+        val moriBlock = if (!blockId.isNullOrBlank()) {
+            st.blocks.firstOrNull { it.id == blockId && it.type == BlockType.MORI_VOICE_CARD }
+        } else {
+            st.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD }
+        }
+        val effectiveSettings = resolveEffectiveMoriVoiceSettings(st.voiceSettings, moriBlock)
+        val personaName = moriBlock?.moriPersonaName?.trim()?.ifBlank { "모리" } ?: "모리"
+        val tonePreset = moriBlock?.moriTonePreset ?: com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE
+        val personalityNote = moriBlock?.moriPersonalityNote?.trim().orEmpty()
+
+        if (!voiceSessionController.isReadyForDoubleTap(effectiveSettings)) {
+            val msg = if (effectiveSettings.provider == com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA) {
+                "모리에 지정된 로컬 AI 모델 파일이 연결되지 않았습니다. 음성 설정에서 모델을 선택해 주세요."
             } else {
-                "선택한 AI 공급자의 API 키를 음성 설정에서 먼저 등록해 주세요."
+                "모리에 지정된 ${effectiveSettings.provider.displayName} API 키를 음성 설정에서 먼저 등록해 주세요."
             }
             onNeedsSetup(msg)
             return false
@@ -1449,7 +1468,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             onNeedsSetup("마이크 권한이 필요합니다. 음성 설정에서 허용해 주세요.")
             return false
         }
-        val started = voiceSessionController.toggleSession(st.voiceSettings, "모리")
+        val started = voiceSessionController.toggleSession(
+            settings = effectiveSettings,
+            characterName = personaName,
+            tonePreset = tonePreset,
+            personalityNote = personalityNote
+        )
         voiceOwnedByMori = started
         return started
     }
@@ -1560,3 +1584,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 }
+
+/**
+ * Resolves the effective [com.personal.foldbento.voice.VoiceSettings] for a Mori widget,
+ * applying optional per-widget AI provider and dedicated voice overrides while preserving
+ * all shared keys, local model path, calendar, search, and memory settings.
+ */
+fun resolveEffectiveMoriVoiceSettings(
+    base: com.personal.foldbento.voice.VoiceSettings,
+    block: DashboardBlock?
+): com.personal.foldbento.voice.VoiceSettings {
+    if (block == null) return base
+    val providerOverride = block.moriProviderOverride.trim()
+        .takeIf { it.isNotBlank() }
+        ?.let { name -> com.personal.foldbento.voice.VoiceProvider.entries.firstOrNull { it.name == name } }
+    val effectiveProvider = providerOverride ?: base.provider
+    val voiceOverride = block.moriVoiceOverride.trim()
+    return base.copy(
+        provider = effectiveProvider,
+        geminiVoice = if (effectiveProvider == com.personal.foldbento.voice.VoiceProvider.GEMINI_LIVE && voiceOverride.isNotBlank()) {
+            effectiveProvider.voiceOrDefault(voiceOverride)
+        } else base.geminiVoice,
+        openAiVoice = if (effectiveProvider == com.personal.foldbento.voice.VoiceProvider.OPENAI_REALTIME && voiceOverride.isNotBlank()) {
+            effectiveProvider.voiceOrDefault(voiceOverride)
+        } else base.openAiVoice
+    )
+}
+

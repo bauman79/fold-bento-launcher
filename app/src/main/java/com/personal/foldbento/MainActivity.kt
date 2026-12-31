@@ -1141,7 +1141,7 @@ private fun LauncherRootScreen(
                                         activeMoriTurn = moriActiveTurn,
                                         isAudioRecordCapturing = isAudioRecordCapturing,
                                         onToggleMoriVoice = {
-                                            viewModel.toggleMoriVoiceConversation { msg ->
+                                            viewModel.toggleMoriVoiceConversation(blockId = blk.id) { msg ->
                                                 viewModel.showToast(msg)
                                                 showVoiceSettingsSheet = true
                                             }
