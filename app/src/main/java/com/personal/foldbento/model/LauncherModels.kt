@@ -72,7 +72,8 @@ enum class BlockType {
     WEB_SHORTCUT,
     PROJECT_TRACKER,
     UP_NEXT_TIMELINE,
-    METRIC_COUNTER
+    METRIC_COUNTER,
+    MORI_VOICE_CARD
 }
 
 @Serializable
@@ -307,7 +308,10 @@ data class DashboardBlock(
     val appWidgetId: Int = -1,
     val widgetLabel: String = "",
     val widgetAulumuFrame: Boolean = true,
-    val widgetMonochrome: Boolean = false
+    val widgetMonochrome: Boolean = false,
+    // MORI_VOICE_CARD
+    val moriMouthStrength: Float = 1.0f,
+    val moriReducedMotion: Boolean = false
 ) {
     /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
     fun gridUnits(): Int = when (widthSpan) {

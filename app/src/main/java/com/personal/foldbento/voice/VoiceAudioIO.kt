@@ -23,10 +23,13 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
+import dev.mori.b4.MoriTurn
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,11 +37,30 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.tanh
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Non-blocking observer for actual accepted PCM16 writes on the single output AudioTrack.
+ */
+interface PcmPlaybackObserver {
+    fun onTurnBegin(turnGen: Long)
+    fun onBytesWritten(turnGen: Long, data: ByteArray, offset: Int, acceptedBytes: Int)
+    fun onTurnWritesCompleted(turnGen: Long)
+    fun onTurnDrained(turnGen: Long)
+    fun onTurnCancelled(turnGen: Long)
+}
 
 /**
  * Audio I/O abstraction (permits pure-JVM unit tests without Android audio hardware).
  */
 interface VoiceAudioEngine {
+    val moriActiveTurn: StateFlow<MoriTurn?>
+        get() = MutableStateFlow(null)
+    val isMicActivelyCapturing: StateFlow<Boolean>
+        get() = MutableStateFlow(false)
+
     fun hasRecordPermission(): Boolean
     fun requestAudioFocus(onFocusLost: () -> Unit): Boolean
     fun setOutputGain(gain: Float) {}
@@ -127,7 +149,8 @@ class PcmPlaybackPump(
     private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val gainProvider: () -> Float = { 1.25f },
     private val tailDrainMs: Long = 60L,
-    private val useAudioThreadPriority: Boolean = false
+    private val useAudioThreadPriority: Boolean = false,
+    private val observer: PcmPlaybackObserver? = null
 ) {
     companion object {
         private const val MAX_QUEUE_ITEMS = 256
@@ -193,22 +216,25 @@ class PcmPlaybackPump(
     fun cancelCurrentTurn(reason: String) {
         val oldGen = turnGen.getAndIncrement()
         queue.removeIf { it.turnGen <= oldGen }
+        runCatching { observer?.onTurnCancelled(oldGen) }
         sink.pauseAndFlush()
         lastMetrics = lastMetrics.copy(cancelReason = reason)
     }
 
     fun shutdown() {
         val threadToJoin: Thread?
+        val prevGen: Long
         synchronized(lifecycleLock) {
-            val gen = turnGen.incrementAndGet()
+            prevGen = turnGen.getAndIncrement()
             running.set(false)
             queue.clear()
             threadToJoin = workerThread
             if (threadToJoin != null && threadToJoin.isAlive) {
-                queue.offer(QueueEvent.Shutdown(gen))
+                queue.offer(QueueEvent.Shutdown(prevGen + 1L))
             }
             workerThread = null
         }
+        runCatching { observer?.onTurnCancelled(prevGen) }
         sink.pauseAndFlush()
         runCatching { threadToJoin?.join(450L) }
         // Guarantee queue is completely empty after worker exit (zero leftover Shutdown pills!)
@@ -284,12 +310,14 @@ class PcmPlaybackPump(
                 playingStarted = true
                 playStartMs = monotonicClockMs()
                 startUnderruns = sink.getUnderrunCount()
+                runCatching { observer?.onTurnBegin(gen) }
             }
             var offset = 0
             while (offset < data.size) {
                 if (gen != turnGen.get() || !running.get()) return false
                 val written = sink.writeBlocking(data, offset, data.size - offset)
                 if (written <= 0) return false
+                runCatching { observer?.onBytesWritten(gen, data, offset, written) }
                 if (written < data.size - offset) {
                     partialWrites++
                 }
@@ -338,10 +366,14 @@ class PcmPlaybackPump(
                         pendingPreBuffer.reset()
                         writeAllForGen(ev.turnGen, remaining)
                     }
+                    if (playingStarted && ev.turnGen == turnGen.get()) {
+                        runCatching { observer?.onTurnWritesCompleted(ev.turnGen) }
+                    }
                     // Allow final hardware PCM tail to finish cleanly before handing turn back to LISTENING
                     if (playingStarted && tailDrainMs > 0L && ev.turnGen == turnGen.get()) {
                         runCatching { Thread.sleep(tailDrainMs) }
                     }
+                    runCatching { observer?.onTurnDrained(ev.turnGen) }
                     val endMs = monotonicClockMs()
                     val metrics = VoiceAudioTurnMetrics(
                         turnNumber = turnIdx,
@@ -398,9 +430,28 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
 
+    private val _moriActiveTurn = MutableStateFlow<MoriTurn?>(null)
+    override val moriActiveTurn: StateFlow<MoriTurn?> = _moriActiveTurn.asStateFlow()
+
+    private val _isMicActivelyCapturing = MutableStateFlow(false)
+    override val isMicActivelyCapturing: StateFlow<Boolean> = _isMicActivelyCapturing.asStateFlow()
+
+    private fun refreshMicCaptureFlow() {
+        _isMicActivelyCapturing.value = capturing.get() && !micPaused.get()
+    }
+
     private var audioTrack: AudioTrack? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private val trackLock = Any()
+    private var trackWrittenFrames: Long = 0L
+
+    private val moriLock = Any()
+    private var activeMoriGen: Long = -1L
+    private var activeMoriTurn: MoriTurn? = null
+    private var moriHeadTicker: ScheduledFuture<*>? = null
+    private val moriTickerExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mori-audio-head").apply { isDaemon = true }
+    }
 
     @Volatile
     private var outputGain: Float = 1.25f
@@ -408,6 +459,77 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
     private var pendingLocalDone: (() -> Unit)? = null
+
+    private fun stopMoriTurnLocked(cancelTurn: Boolean) {
+        moriHeadTicker?.cancel(false)
+        moriHeadTicker = null
+        val old = activeMoriTurn
+        activeMoriTurn = null
+        activeMoriGen = -1L
+        if (cancelTurn) {
+            runCatching { old?.cancel() }
+        }
+        _moriActiveTurn.value = null
+    }
+
+    private val moriPlaybackObserver = object : PcmPlaybackObserver {
+        override fun onTurnBegin(turnGen: Long) {
+            val (headNow, writtenNow) = synchronized(trackLock) {
+                val h = runCatching { (audioTrack?.playbackHeadPosition?.toLong() ?: 0L) and 0xFFFFFFFFL }.getOrDefault(0L)
+                h to trackWrittenFrames
+            }
+            val turn = MoriTurn(24_000, 1)
+            turn.bindTrack(headNow, writtenNow)
+            synchronized(moriLock) {
+                stopMoriTurnLocked(cancelTurn = true)
+                activeMoriGen = turnGen
+                activeMoriTurn = turn
+                _moriActiveTurn.value = turn
+                moriHeadTicker = moriTickerExecutor.scheduleAtFixedRate({
+                    val t = synchronized(moriLock) { if (activeMoriGen == turnGen) activeMoriTurn else null }
+                        ?: return@scheduleAtFixedRate
+                    val (headPos, playing) = synchronized(trackLock) {
+                        val tr = audioTrack
+                        if (tr == null || tr.state != AudioTrack.STATE_INITIALIZED) {
+                            0 to false
+                        } else {
+                            runCatching {
+                                tr.playbackHeadPosition to (tr.playState == AudioTrack.PLAYSTATE_PLAYING)
+                            }.getOrDefault(0 to false)
+                        }
+                    }
+                    runCatching { t.tickTrack(headPos, playing) }
+                }, 0L, 24L, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        override fun onBytesWritten(turnGen: Long, data: ByteArray, offset: Int, acceptedBytes: Int) {
+            if (acceptedBytes <= 0) return
+            val t = synchronized(moriLock) { if (activeMoriGen == turnGen) activeMoriTurn else null } ?: return
+            runCatching { t.acceptBytes(data, offset, acceptedBytes) }
+        }
+
+        override fun onTurnWritesCompleted(turnGen: Long) {
+            val t = synchronized(moriLock) { if (activeMoriGen == turnGen) activeMoriTurn else null } ?: return
+            runCatching { t.endOfWrites() }
+        }
+
+        override fun onTurnDrained(turnGen: Long) {
+            synchronized(moriLock) {
+                if (activeMoriGen == turnGen) {
+                    stopMoriTurnLocked(cancelTurn = false)
+                }
+            }
+        }
+
+        override fun onTurnCancelled(turnGen: Long) {
+            synchronized(moriLock) {
+                if (activeMoriGen <= turnGen || activeMoriTurn != null) {
+                    stopMoriTurnLocked(cancelTurn = true)
+                }
+            }
+        }
+    }
 
     private val androidSink = object : PcmAudioSink {
         override fun startIfNeeded(): Boolean {
@@ -438,15 +560,22 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
             val first = runCatching {
                 track.write(data, offset, length, AudioTrack.WRITE_BLOCKING)
             }.getOrDefault(-1)
-            if (first > 0) return first
+            if (first > 0) {
+                synchronized(trackLock) { trackWrittenFrames += (first / 2L) }
+                return first
+            }
             // Recover once if Android audio server invalidated the AudioTrack (e.g. route change)
             val rebuilt = synchronized(trackLock) {
                 releaseLocked()
                 ensureAudioTrack24k()?.also { runCatching { it.play() } }
             } ?: return first
-            return runCatching {
+            val second = runCatching {
                 rebuilt.write(data, offset, length, AudioTrack.WRITE_BLOCKING)
             }.getOrDefault(-1)
+            if (second > 0) {
+                synchronized(trackLock) { trackWrittenFrames += (second / 2L) }
+            }
+            return second
         }
 
         override fun pauseAndFlush() {
@@ -457,6 +586,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                         t.flush()
                     }
                 }
+                trackWrittenFrames = 0L
             }
         }
 
@@ -485,6 +615,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
             }
         }
         audioTrack = null
+        trackWrittenFrames = 0L
     }
 
     private val playbackPump = PcmPlaybackPump(
@@ -494,7 +625,8 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
         monotonicClockMs = { SystemClock.elapsedRealtime() },
         gainProvider = { outputGain },
         tailDrainMs = 110L,
-        useAudioThreadPriority = true
+        useAudioThreadPriority = true,
+        observer = moriPlaybackObserver
     )
 
     override fun hasRecordPermission(): Boolean =
@@ -587,6 +719,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
         audioRecord = activeRec
         micPaused.set(false)
         capturing.set(true)
+        refreshMicCaptureFlow()
 
         val chunkBytes = (sampleRateHz / 25) * 2 // 40ms mono 16-bit PCM frames
         val thread = Thread({
@@ -614,6 +747,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
 
     override fun setMicUploadPaused(paused: Boolean) {
         micPaused.set(paused)
+        refreshMicCaptureFlow()
     }
 
     override fun playPcm24kChunk(pcm16Bytes: ByteArray, onAmplitude: (Float) -> Unit) {
@@ -734,6 +868,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
     override fun stopAll() {
         unregisterNoisyReceiver()
         stopMicCapture()
+        synchronized(moriLock) { stopMoriTurnLocked(cancelTurn = true) }
         playbackPump.shutdown()
         runCatching {
             tts?.stop()
@@ -771,6 +906,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
 
     private fun stopMicCapture() {
         capturing.set(false)
+        refreshMicCaptureFlow()
         runCatching { recordThread?.join(250L) }
         recordThread = null
         runCatching { echoCanceler?.release() }

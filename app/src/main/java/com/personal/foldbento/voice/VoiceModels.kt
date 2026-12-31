@@ -146,7 +146,8 @@ data class VoiceSettings(
     val idleTimeoutSec: Int = 15,
     val maxSessionSec: Int = 300,
     val outputGain: Float = 1.25f,                  // Clean loudspeaker gain (1.0f=normal, 1.25f=clear, 1.6f=loud)
-    val saveKeyOnDevice: Boolean = false            // Default OFF: memory-only unless user opts into Keystore AES-GCM
+    val saveKeyOnDevice: Boolean = false,           // Default OFF: memory-only unless user opts into Keystore AES-GCM
+    val moriEmptyHomeDoubleTap: Boolean = false     // Default OFF: opt-in empty home double-tap to toggle Mori voice
 ) {
     fun activeVoice(): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> provider.voiceOrDefault(geminiVoice)

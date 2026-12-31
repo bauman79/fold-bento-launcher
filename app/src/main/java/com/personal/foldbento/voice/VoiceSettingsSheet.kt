@@ -243,6 +243,24 @@ fun VoiceSettingsBottomSheet(
                                     ) { Text("허용", fontSize = 11.sp) }
                                 }
                             }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceAlt)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("홈 빈 곳 두 번 탭으로 모리 대화 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("기본 꺼짐 · 모리 위젯이 보이는 홈 페이지의 빈 공간에서만 동작", color = colors.muted, fontSize = 10.sp)
+                                }
+                                Switch(
+                                    checked = settings.moriEmptyHomeDoubleTap,
+                                    onCheckedChange = { on -> onUpdateSettings { it.copy(moriEmptyHomeDoubleTap = on) } }
+                                )
+                            }
                         }
 
                         // Provider & API Key

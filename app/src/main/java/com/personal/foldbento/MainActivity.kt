@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -246,9 +247,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val isHomeResumed = mutableStateOf(true)
+
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                isHomeResumed.value = false
                 viewModel.stopVoiceConversation("screen_off")
             }
         }
@@ -389,6 +393,7 @@ class MainActivity : ComponentActivity() {
                     onPickLocalModelFile = {
                         pickLocalModelLauncher.launch(arrayOf("*/*"))
                     },
+                    isHomeResumed = isHomeResumed.value,
                     onOpenHomeSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
                     }
@@ -409,6 +414,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isHomeResumed.value = true
         currentFocus?.clearFocus()
         runCatching {
             val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -416,7 +422,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        isHomeResumed.value = false
+        super.onPause()
+    }
+
     override fun onStop() {
+        isHomeResumed.value = false
         super.onStop()
         viewModel.stopVoiceConversation("activity_stopped")
         viewModel.widgetHostManager.stopListening()
@@ -560,6 +572,7 @@ private fun PackedRow.stretchPriority(): Int {
             BlockType.PROJECT_TRACKER -> 4
             BlockType.UP_NEXT_TIMELINE -> 3
             BlockType.METRIC_COUNTER -> 3
+            BlockType.MORI_VOICE_CARD -> 3
             BlockType.CLOCK_DATE -> 2
             BlockType.MEDIA_PLAYER -> 2
             BlockType.SYSTEM_WIDGET -> 1
@@ -768,6 +781,7 @@ private fun LauncherRootScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onPickLocalModelFile: () -> Unit = {},
+    isHomeResumed: Boolean = true,
     onOpenHomeSettings: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -779,6 +793,8 @@ private fun LauncherRootScreen(
     val appsByPackage = remember(installedApps) { installedApps.associateBy { it.packageName } }
     val suggestedTodoApps = remember(installedApps) { viewModel.appsRepo.detectSuggestedTodoApps(installedApps) }
     val updateUi by viewModel.updateUiState.collectAsState()
+    val moriActiveTurn by viewModel.moriActiveTurn.collectAsState()
+    val isAudioRecordCapturing by viewModel.isMicActivelyCapturing.collectAsState()
     val cardGap = state.cardSpacingMode.gapDp.dp
 
     var showAddSheet by remember { mutableStateOf(false) }
@@ -1109,7 +1125,28 @@ private fun LauncherRootScreen(
                                         onRequestLocationPermission = onRequestLocationPermission,
                                         onPickPhotos = onPickPhotosForBlock,
                                         onShufflePhoto = { id -> viewModel.shuffleGalleryBlock(id) },
-                                        onRefreshWeather = { city -> viewModel.refreshWeatherForCity(city) }
+                                        onRefreshWeather = { city -> viewModel.refreshWeatherForCity(city) },
+                                        moriHomeActive = isHomeResumed &&
+                                            !showAddSheet &&
+                                            !showSettingsSheet &&
+                                            !showVoiceSettingsSheet &&
+                                            !showWidgetPicker &&
+                                            openedFolderId == null &&
+                                            editingBlockId == null &&
+                                            !tab.isAppsDrawer &&
+                                            tab.id == activeTab.id &&
+                                            !pagerState.isScrollInProgress,
+                                        globalReducedMotion = state.companionReducedMotion,
+                                        voiceUi = voiceUi,
+                                        activeMoriTurn = moriActiveTurn,
+                                        isAudioRecordCapturing = isAudioRecordCapturing,
+                                        onToggleMoriVoice = {
+                                            viewModel.toggleMoriVoiceConversation { msg ->
+                                                viewModel.showToast(msg)
+                                                showVoiceSettingsSheet = true
+                                            }
+                                        },
+                                        onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") }
                                     )
                                 }
                             }
@@ -1187,11 +1224,24 @@ private fun LauncherRootScreen(
                                         }
                                     }
                                 } else if (foldMode == FoldMode.MAIN) {
+                                    val tabHasMori = tabBlocks.any { it.type == BlockType.MORI_VOICE_CARD }
+                                    val emptyHomeDoubleTapMod = if (state.voiceSettings.moriEmptyHomeDoubleTap && !editMode && tabHasMori) {
+                                        Modifier.pointerInput(tab.id, editMode, tabHasMori) {
+                                            detectTapGestures(
+                                                onDoubleTap = {
+                                                    viewModel.toggleMoriVoiceConversation { msg ->
+                                                        viewModel.showToast(msg)
+                                                        showVoiceSettingsSheet = true
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    } else Modifier
                                     val leftRows = packBlocksIntoRows(tabBlocks.filter { it.column == 0 })
                                     val rightRows = packBlocksIntoRows(tabBlocks.filter { it.column == 1 })
                                     LazyColumn(
                                         contentPadding = PaddingValues(start = 18.dp, end = 80.dp, top = 10.dp, bottom = 28.dp),
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
                                     ) {
                                         item {
                                             BalancedBentoTwoColumnLayout(
@@ -1210,11 +1260,24 @@ private fun LauncherRootScreen(
                                         }
                                     }
                                 } else {
+                                    val tabHasMori = tabBlocks.any { it.type == BlockType.MORI_VOICE_CARD }
+                                    val emptyHomeDoubleTapMod = if (state.voiceSettings.moriEmptyHomeDoubleTap && !editMode && tabHasMori) {
+                                        Modifier.pointerInput(tab.id, editMode, tabHasMori) {
+                                            detectTapGestures(
+                                                onDoubleTap = {
+                                                    viewModel.toggleMoriVoiceConversation { msg ->
+                                                        viewModel.showToast(msg)
+                                                        showVoiceSettingsSheet = true
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    } else Modifier
                                     val coverRows = packBlocksIntoRows(tabBlocks)
                                     LazyColumn(
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
                                         verticalArrangement = Arrangement.spacedBy(cardGap),
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
                                     ) {
                                         items(coverRows, key = { it.key() }) { row ->
                                             Box(

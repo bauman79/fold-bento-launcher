@@ -51,7 +51,9 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Slider
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StarBorder
@@ -587,6 +589,7 @@ fun AddBlockBottomSheet(
             }
 
             val options = listOf(
+                Triple(BlockType.MORI_VOICE_CARD, Icons.Rounded.RecordVoiceOver, "모리 · 음성 대화 (NEW)" to "2.5D 실사 인물 음성 위젯 · 두 번 톡톡으로 홈에서 기존 캐릭터 음성 대화 시작/종료"),
                 Triple(BlockType.PROJECT_TRACKER, Icons.Rounded.TaskAlt, "Bauman 프로젝트 진행률 (NEW)" to "진행률 링(%) · 완료 수 · 다음 단계 1탭 체크 · 마감일 표시"),
                 Triple(BlockType.UP_NEXT_TIMELINE, Icons.Rounded.Schedule, "Bauman 다음 일정 · 타임라인 (NEW)" to "카운트다운 카드 / 하루 타임라인 바 선택 (캘린더 실시간 연동)"),
                 Triple(BlockType.METRIC_COUNTER, Icons.Rounded.DonutLarge, "Bauman 목표 카운터 · 게이지 (NEW)" to "반원 아크 / 대형 % / 진행 바 선택 (칼로리·물·독서 등 1탭 기록)"),
@@ -612,6 +615,7 @@ fun AddBlockBottomSheet(
 
             options.forEach { (type, icon, texts) ->
                 val highlight = type in listOf(
+                    BlockType.MORI_VOICE_CARD,
                     BlockType.PROJECT_TRACKER,
                     BlockType.UP_NEXT_TIMELINE,
                     BlockType.METRIC_COUNTER,
@@ -871,6 +875,7 @@ fun BlockEditorBottomSheet(
                 BlockType.PROJECT_TRACKER -> Icons.Rounded.TaskAlt to "Bauman 프로젝트 진행률"
                 BlockType.UP_NEXT_TIMELINE -> Icons.Rounded.Schedule to "Bauman 다음 일정 · 타임라인"
                 BlockType.METRIC_COUNTER -> Icons.Rounded.DonutLarge to "Bauman 목표 카운터 · 게이지"
+                BlockType.MORI_VOICE_CARD -> Icons.Rounded.RecordVoiceOver to "모리 · 음성 대화"
             }
             val currentTitlePreview = block.title.replace("\n", " ").trim().takeIf { it.isNotBlank() && it != widgetTypeName }
                 ?: block.widgetLabel.takeIf { it.isNotBlank() }
@@ -1804,6 +1809,7 @@ fun BlockEditorBottomSheet(
                 BlockType.PROJECT_TRACKER,
                 BlockType.UP_NEXT_TIMELINE,
                 BlockType.METRIC_COUNTER,
+                BlockType.MORI_VOICE_CARD,
                 BlockType.QUICK_SEARCH -> BlockEditorExtendedTypeContent(
                     block = block,
                     installedApps = installedApps,
@@ -2406,6 +2412,43 @@ private fun BlockEditorExtendedTypeContent(
                         onClick = { onUpdateBlock(block.copy(metricValue = 0)) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("오늘 카운트 0으로 초기화", fontSize = 12.sp) }
+                }
+
+                BlockType.MORI_VOICE_CARD -> {
+                    Text(
+                        text = "모리 카드 안을 두 번 톡톡하면 기존 AI 음성 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
+                        color = colors.muted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                    Text(
+                        text = "입 움직임 강도: ${String.format(java.util.Locale.US, "%.2f", block.moriMouthStrength.coerceIn(0.5f, 1.2f))}x",
+                        color = colors.ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Slider(
+                        value = block.moriMouthStrength.coerceIn(0.5f, 1.2f),
+                        onValueChange = { v ->
+                            val snapped = kotlin.math.round(v * 20f) / 20f
+                            onUpdateBlock(block.copy(moriMouthStrength = snapped.coerceIn(0.5f, 1.2f)))
+                        },
+                        valueRange = 0.5f..1.2f
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("동작 줄이기 (저전력 모드)", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("대기 시 움직임을 최소화하고 발화 입모양만 반응", color = colors.muted, fontSize = 10.5.sp)
+                        }
+                        Switch(
+                            checked = block.moriReducedMotion,
+                            onCheckedChange = { on -> onUpdateBlock(block.copy(moriReducedMotion = on)) }
+                        )
+                    }
                 }
 
                 BlockType.QUICK_SEARCH -> {

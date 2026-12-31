@@ -1,0 +1,219 @@
+package com.personal.foldbento.voice
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.personal.foldbento.model.DashboardBlock
+import com.personal.foldbento.theme.BentoColors
+import dev.mori.b4.MoriMotion
+import dev.mori.b4.MoriTurn
+import dev.mori.b4.MoriWidget
+
+/**
+ * Pure mapping from launcher's shared [VoiceSessionState] to [MoriMotion.Mode].
+ */
+fun mapVoiceStateToMoriMode(state: VoiceSessionState): MoriMotion.Mode = when (state) {
+    VoiceSessionState.IDLE -> MoriMotion.Mode.IDLE
+    VoiceSessionState.CONNECTING -> MoriMotion.Mode.CONNECTING
+    VoiceSessionState.LISTENING -> MoriMotion.Mode.LISTENING
+    VoiceSessionState.THINKING,
+    VoiceSessionState.SEARCHING,
+    VoiceSessionState.WEATHER_CHECKING -> MoriMotion.Mode.THINKING
+    VoiceSessionState.SPEAKING,
+    VoiceSessionState.LOCAL_SPEAKING -> MoriMotion.Mode.SPEAKING
+    VoiceSessionState.ERROR -> MoriMotion.Mode.ERROR
+}
+
+/**
+ * Computes the true hardware microphone recording indicator for Mori B4.
+ * Independent of [MoriMotion.Mode.SPEAKING] so simultaneous barge-in capture stays visible.
+ */
+fun computeMoriMicActive(
+    voiceUi: VoiceUiSnapshot,
+    isAudioRecordCapturing: Boolean
+): Boolean {
+    if (!voiceUi.sessionState.isActive || voiceUi.isMuted) return false
+    if (voiceUi.activeProvider == VoiceProvider.LOCAL_GEMMA) {
+        return voiceUi.sessionState == VoiceSessionState.LISTENING
+    }
+    return isAudioRecordCapturing
+}
+
+/**
+ * Launcher-owned Bento widget card hosting [MoriWidget] (photo-based 2.5D OpenGL ES 3.0 portrait).
+ * - Reuses the launcher's single shared [VoiceSessionController] and real PCM16 [MoriTurn] output.
+ * - Never attaches a duplicate Compose double-tap detector on top of [MoriWidget].
+ * - Respects edit mode, home visibility, reduced motion, and mouth strength settings.
+ */
+@Composable
+fun MoriVoiceWidgetCard(
+    block: DashboardBlock,
+    colors: BentoColors,
+    editMode: Boolean,
+    isHomeActive: Boolean,
+    globalReducedMotion: Boolean,
+    voiceUi: VoiceUiSnapshot,
+    activeMoriTurn: MoriTurn?,
+    isAudioRecordCapturing: Boolean,
+    onToggleVoice: () -> Unit,
+    onStopVoice: () -> Unit,
+    onLongPressEdit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latestToggle by rememberUpdatedState(onToggleVoice)
+    val latestLongPress by rememberUpdatedState(onLongPressEdit)
+    val moriMode = mapVoiceStateToMoriMode(voiceUi.sessionState)
+    val isRecording = computeMoriMicActive(voiceUi, isAudioRecordCapturing)
+    val reducedMotion = block.moriReducedMotion || globalReducedMotion
+    val mouthStrength = block.moriMouthStrength.coerceIn(0.5f, 1.2f)
+
+    var widgetRef by remember { mutableStateOf<MoriWidget?>(null) }
+    var lastActive by remember { mutableStateOf<Boolean?>(null) }
+    var lastEdit by remember { mutableStateOf<Boolean?>(null) }
+    var lastReduced by remember { mutableStateOf<Boolean?>(null) }
+    var lastStrength by remember { mutableStateOf<Float?>(null) }
+    var lastMode by remember { mutableStateOf<MoriMotion.Mode?>(null) }
+    var lastMic by remember { mutableStateOf<Boolean?>(null) }
+    var lastTurn by remember { mutableStateOf<MoriTurn?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            widgetRef?.dispose()
+            widgetRef = null
+        }
+    }
+
+    val a11yActionLabel = if (voiceUi.sessionState.isActive) "모리 대화 종료" else "모리 대화 시작"
+    val cardShape = RoundedCornerShape(colors.cardRadius)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 160.dp)
+            .aspectRatio(3f / 4f, matchHeightConstraintsFirst = false)
+            .clip(cardShape)
+            .border(
+                width = if (voiceUi.sessionState.isActive) 1.5.dp else 1.dp,
+                color = if (voiceUi.sessionState.isActive) colors.accent else colors.border,
+                shape = cardShape
+            )
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(label = a11yActionLabel) {
+                        latestToggle()
+                        true
+                    }
+                )
+            }
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                MoriWidget(ctx).apply {
+                    setActions(object : MoriWidget.Actions {
+                        override fun onConversationToggle() {
+                            latestToggle()
+                        }
+
+                        override fun onMotionAvailable(available: Boolean) {
+                            // Still portrait fallback is handled internally by MoriWidget; voice stays active.
+                        }
+                    })
+                    setOnLongClickListener {
+                        latestLongPress()
+                        true
+                    }
+                    setHomeActive(isHomeActive)
+                    setEditing(editMode)
+                    setReducedMotion(reducedMotion)
+                    setMouthStrength(mouthStrength)
+                    showState(moriMode, isRecording)
+                    if (moriMode == MoriMotion.Mode.SPEAKING && activeMoriTurn != null) {
+                        setReply(activeMoriTurn)
+                    }
+                    widgetRef = this
+                }
+            },
+            update = { view ->
+                if (lastActive != isHomeActive) {
+                    view.setHomeActive(isHomeActive)
+                    lastActive = isHomeActive
+                }
+                if (lastEdit != editMode) {
+                    view.setEditing(editMode)
+                    lastEdit = editMode
+                }
+                if (lastReduced != reducedMotion) {
+                    view.setReducedMotion(reducedMotion)
+                    lastReduced = reducedMotion
+                }
+                if (lastStrength != mouthStrength) {
+                    view.setMouthStrength(mouthStrength)
+                    lastStrength = mouthStrength
+                }
+                if (lastMode != moriMode || lastMic != isRecording) {
+                    view.showState(moriMode, isRecording)
+                    lastMode = moriMode
+                    lastMic = isRecording
+                }
+                val desiredTurn = if (isHomeActive && moriMode == MoriMotion.Mode.SPEAKING) activeMoriTurn else null
+                if (lastTurn !== desiredTurn) {
+                    view.setReply(desiredTurn)
+                    lastTurn = desiredTurn
+                }
+            },
+            onRelease = { view ->
+                view.dispose()
+                if (widgetRef === view) widgetRef = null
+            }
+        )
+
+        if (!editMode && voiceUi.sessionState.isActive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xB81B2936))
+                    .clickable { onStopVoice() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "대화 즉시 종료",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}

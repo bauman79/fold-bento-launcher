@@ -999,6 +999,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 metricStep = 50,
                 metricUnit = "kcal"
             )
+            BlockType.MORI_VOICE_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 1,
+                type = type,
+                title = "모리 · 음성 대화",
+                subtitle = "MORI B4",
+                moriMouthStrength = 1.0f,
+                moriReducedMotion = false
+            )
         }
     }
 
@@ -1068,6 +1081,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         pushUndoSnapshot()
         if (target.type == BlockType.SYSTEM_WIDGET && target.appWidgetId >= 0) {
             widgetHostManager.deleteWidgetId(target.appWidgetId)
+        }
+        if (target.type == BlockType.MORI_VOICE_CARD && voiceOwnedByMori) {
+            stopVoiceConversation("mori_widget_deleted")
         }
         updateState { st ->
             st.copy(blocks = st.blocks.filterNot { it.id == blockId })
@@ -1377,6 +1393,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    val moriActiveTurn: StateFlow<dev.mori.b4.MoriTurn?> = voiceAudioEngine.moriActiveTurn
+    val isMicActivelyCapturing: StateFlow<Boolean> = voiceAudioEngine.isMicActivelyCapturing
+
+    @Volatile
+    private var voiceOwnedByMori: Boolean = false
+
+    @Volatile
+    private var lastMoriToggleMs: Long = 0L
+
     fun toggleVoiceConversation(targetCharacter: com.personal.foldbento.model.CompanionCharacter? = null) {
         val st = _state.value
         val active = st.activeCompanionCharacters()
@@ -1386,7 +1411,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else {
             chosen.label
         }
+        voiceOwnedByMori = false
         voiceSessionController.toggleSession(st.voiceSettings, name)
+    }
+
+    /**
+     * Single shared-controller toggle invoked by MoriWidget double-tap, accessibility click,
+     * or opt-in empty-home double-tap. Debounces rapid taps and never starts a session when
+     * voice is disabled, unconfigured, or mic permission is missing.
+     */
+    fun toggleMoriVoiceConversation(onNeedsSetup: (String) -> Unit = {}): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastMoriToggleMs < 350L) return false
+        lastMoriToggleMs = now
+
+        val st = _state.value
+        val currentState = voiceSessionController.uiState.value.sessionState
+        if (currentState.isActive) {
+            voiceOwnedByMori = false
+            voiceSessionController.stopSession("mori_user_toggle_off")
+            return false
+        }
+        if (!st.voiceSettings.enabled) {
+            onNeedsSetup("AI 음성 대화가 꺼져 있습니다. 설정에서 켜주세요.")
+            return false
+        }
+        if (!voiceSessionController.isReadyForDoubleTap(st.voiceSettings)) {
+            val msg = if (st.voiceSettings.provider == com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA) {
+                "로컬 AI 모델 파일이 연결되지 않았습니다. 음성 설정에서 모델을 선택해 주세요."
+            } else {
+                "선택한 AI 공급자의 API 키를 음성 설정에서 먼저 등록해 주세요."
+            }
+            onNeedsSetup(msg)
+            return false
+        }
+        if (!voiceAudioEngine.hasRecordPermission()) {
+            onNeedsSetup("마이크 권한이 필요합니다. 음성 설정에서 허용해 주세요.")
+            return false
+        }
+        val started = voiceSessionController.toggleSession(st.voiceSettings, "모리")
+        voiceOwnedByMori = started
+        return started
     }
 
     fun toggleVoiceMute() {
@@ -1394,6 +1459,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun stopVoiceConversation(reason: String = "manual") {
+        voiceOwnedByMori = false
         voiceSessionController.stopSession(reason)
     }
 

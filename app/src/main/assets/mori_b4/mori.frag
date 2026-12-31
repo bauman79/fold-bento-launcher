@@ -1,0 +1,266 @@
+#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D base,ex,srcLip;
+uniform vec3 view;
+uniform float state[26];
+out vec4 frag;
+vec3 B(float x,float y){return textureLod(base,(vec2(x,y)+.5)/vec2(1031.,1526.),0.).rgb*255.;}
+vec3 V(float x,float y){return textureLod(srcLip,(vec2(x,y)+.5)/vec2(1536.,1024.),0.).rgb*255.;}
+vec3 E(float x,float y){return textureLod(ex,(vec2(x,y)+.5)/vec2(1536.,1024.),0.).rgb*255.;}
+const float seam[141]=float[141](633.1468,633.1236,633.0919,633.0496,632.9957,632.9314,632.8611,632.7942,632.7458,632.7343,632.7747,632.8692,633.0032,633.1513,633.2891,633.4016,633.4847,633.5429,633.5836,633.6107,633.6209,633.6072,633.5653,633.4986,633.4162,633.3268,633.2340,633.1365,633.0302,632.9114,632.7777,632.6294,632.4694,632.3026,632.1327,631.9606,631.7854,631.6088,631.4356,631.2696,631.1082,630.9417,630.7601,630.5595,630.3438,630.1214,629.9021,629.6961,629.5127,629.3571,629.2308,629.1362,629.0818,629.0811,629.1434,629.2655,629.4289,629.6058,629.7692,629.9021,630.0009,630.0728,630.1304,630.1864,630.2488,630.3158,630.3723,630.3952,630.3677,630.2946,630.2010,630.1156,630.0539,630.0150,629.9897,629.9644,629.9208,629.8378,629.6990,629.5011,629.2562,628.9893,628.7293,628.5009,628.3193,628.1905,628.1132,628.0815,628.0869,628.1209,628.1770,628.2513,628.3399,628.4386,628.5419,628.6453,628.7463,628.8451,628.9446,629.0483,629.1589,629.2775,629.4026,629.5298,629.6534,629.7679,629.8703,629.9594,630.0353,630.0999,630.1581,630.2176,630.2851,630.3616,630.4399,630.5085,630.5572,630.5815,630.5821,630.5617,630.5237,630.4714,630.4078,630.3337,630.2464,630.1414,630.0155,629.8703,629.7131,629.5558,629.4105,629.2877,629.1964,629.1461,629.1456,629.1953,629.2825,629.3858,629.4857,629.5705,629.6367);
+float getSeam(float x){float t=clamp(x-462.,0.,139.99);int i=int(t);return mix(seam[i],seam[i+1],fract(t));}
+float min1(float x){return max(0.,min(1.,x));}
+float sq(float a){return a*a;}
+float s(float a,float b,float x){float z=min1((x-a)/(b-a));return z*z*(3.-2.*z);}
+float ga(float x){return exp(-x*x);}
+float rad(float x,float y){return exp(-x*x-y*y);}
+float mx(float a,float b,float x){return a+(b-a)*x;}
+vec3 mx(vec3 a,vec3 b,float x){return a*(1.-x)+b*x;}
+struct P{
+ float yaw,pitch,tilt,x,y,body,lift,breath,hair;
+ float gazeX,gazeY,blink,raise,browDelta,wide,cheek;
+ float gap,spread,purse,smile,liftLip,press,teeth,tongue,asym,jaw;
+};
+struct Point{float x,y,light;};
+float m_interp(float t,float k[9],int n){
+ float x=min1(t)*float(n-1);int a=min(n-2,int(x));float u=x-float(a);
+ float m0=.5*(k[a+1]-k[max(0,a-1)]),m1=.5*(k[min(n-1,a+2)]-k[a]);
+ return k[a]+(k[a+1]-k[a])*u*u*(3.-2.*u)+u*(1.-u)*((1.-u)*m0-u*m1);
+}
+vec3 inside(float dx,float v,float width,float openY,float top,float bot,float crv,float gap,P p){
+ // Inside of mouth attached to the skull, not to the changing border of a still image
+ float t=dx/max(width,1.),a=abs(t);
+ float z=min1((v-top)/max(.1,gap));
+ float wall=pow(max(.01,1.-t*t),.58);
+ float tongueY=min1(.54*z+.46*(v-627.+10.)/(24.+.70*p.gap)-.08*p.tongue);
+ float X=784.+dx*.386;
+ float Y=314.9+1.9*p.tongue+tongueY*15.4;
+ vec3 deep=V(clamp(X,761.,805.),clamp(Y,315.15,329.35));
+ deep=mx(vec3(45.,15.,22.),deep,.945*(1.-s(.53,.97,a)));
+ // Lower teeth ride with lower jaw. The lower lip occludes them at small apertures.
+ float bottomDepth=bot-v;
+ float lowH= (1.35+3.45*s(7.,22.,p.gap))*(1.-.74*p.purse)*(1.-p.smile*.92);
+ float low=s(.1,2.1,lowH-bottomDepth)*s(.1,2.5,bottomDepth)*(1.-s(29.,49.,abs(dx)))*s(7.,19.,p.gap);
+ vec3 down=V(1296.45+dx*.49,318.6-.00124*dx*dx-clamp(bottomDepth*.39,0.,2.9));
+ deep=mx(deep,down*vec3(.795,.725,.758),.38*low);
+ // Smile atlas E5: one texture. Physical tooth line anchored independent of opening and width
+ float tx=dx/2.14;
+ float ab=abs(tx);
+ const float upper[9]=float[9](817.7,817.2,816.6,815.6,814.9,814.0,813.2,812.7,812.5);
+ const float lower[9]=float[9](827.5,827.9,826.6,825.7,824.2,822.7,820.85,818.7,816.6);
+ float yt=m_interp(ab/33.,upper,9)-tx*.048+.68;
+ float yb=m_interp(ab/33.,lower,9)-tx*.046;
+ float cap=630.5+6.20-.033*dx-.00052*dx*dx;
+ // Lower enamel edge follows the natural arc. The occluding lips move past it.
+ float end=cap+(yb-827.5)*1.08-.76*s(15.,29.,p.gap);
+ float u=clamp(tx,-33.,33.);
+ float sy=clamp(yb+(v-end)*.558,yt,yb-.48);
+ vec3 enamel=E(783.2+u,sy);
+ float mask=(1.-s(28.,34.,ab))*(1.-s(-1.,1.,v-end))*s(-.4,2.5,v-top+.1);
+ float shade=(.78+.175*p.smile-.126*p.purse)*(.78+.22*s(0.,5.,v-top))*(1.-.38*s(12.,35.,ab));
+ float expose=s(1.5,6.,p.gap)*min1(p.teeth)*(1.-.48*p.purse);
+ vec3 col=mx(deep,enamel*vec3(shade,shade*.971,shade*.97),mask*expose);
+ float edge=.63+.37*s(.1,3.5,min(v-top,bot-v));
+ col=col*(1.-.16*ga((v-end-1.)/2.5)*expose*(1.-s(.5,.93,a)));return col*(edge*(.66+.34*wall)*(1.-.115*p.purse));
+}
+// B4. Jaw hinge travel + soft tissue. Single inverse path, evaluated at skin coordinates.
+struct Lip { float x,y,top,bot,alpha,cap,q,w,edge,light; };
+Lip surface(float x,float y,P p){
+ float a=x-533.,b=y-630.,ax=abs(a);
+ float chin=p.jaw*(1.-s(47.,177.,ax))*(1.-s(749.,845.,y));
+ float hinge=chin*(.75+.25*s(624.,732.,y))*s(587.,679.,y);
+ float shiftx=hinge*(.006*a+.27*p.yaw+.022)*s(603.,691.,y);
+ float ux=x+shiftx;
+ float light=1.-.013*p.jaw*.1*rad(a/88.,(b-124.-p.jaw)/17.);
+ if(ax>=139.||b>100.||b< -69.)return Lip(ux,y-hinge,0.,0.,0.,0.,3.,0.,0.,light);
+ float m_round=p.purse,joy=p.smile;
+ float g=p.gap;
+ float base=63.7,side=1.-s(72.,137.,ax);
+ float W=base+p.spread+10.8*joy-12.55*m_round-.099*g;
+ float zone=1.-s(W+1.,132.,ax);
+ float lateral=zone*(1.-s(23.,72.,abs(b-g*.12)));
+ float q=a/W,k=min1(abs(q)),k2=k*k;
+ float glide=m_round*1.55+g*.015;
+ float shift=(W-base)*q*(1.-.32*m_round*(1.-k2));
+ ux=ux-(shift+(glide*(1.-k2)-.5*joy)*p.yaw*2.1)*lateral;
+ float orig=getSeam(ux);
+ float inner=.877-.315*m_round+.040*joy-.035*s(9.,26.,g);
+ float w=W*inner;
+ float aa=abs(q)/inner;
+ float r=min1(aa),r2=r*r;
+ float cap=pow(max(0.,(1.-r2)),.95-.29*m_round-.13*joy)*(1.+.19*r2-.08*m_round*r2);
+ float gap=g*cap;
+ float bulb=1.-s(.22,.96,k);
+ float outer=1.-s(.50,1.08,k);
+ float open=s(0.,16.,g);
+ float m_smooth=mx(orig-630.,1.55*k2-1.70*q-.44*ga(a/10.5),(.74*open+.13*joy)*(.5+.50*outer));
+ float lift=p.liftLip+g*.102+.93*joy;
+ float wing=joy*(13.35*k2+1.)+p.asym*q*(.17+.83*k);
+ float seam0=630.+m_smooth-wing+m_round*(1.33-1.40*k2)-p.press*.40;
+ float dv=mx(.72,1.,bulb);
+ float upper=seam0-lift*(1.-k2)+.071*g*k2-1.3*m_round*open*bulb;
+ float center=mx(orig,upper,zone);
+ float top=center,bot=center+gap;
+ float dy=y-top,db=y-bot;
+ float coverage=s(-1.12,1.12,dy)*(1.-s(-1.12,1.12,db))*s(0.,1.23,gap);
+ float v=y;
+ float inRoll=s(0.,3.6,gap)*(1.-s(.74,1.,aa));
+ float shine=1.;
+ if(dy<=gap*.5){
+   float up=max(0.,-dy);
+   float roll=(.088*g+2.05*joy-2.62*m_round+1.16*p.press)*outer;
+   float skin=top-orig+roll*s(0.,23.,up);
+   v-=skin*(1.-s(11.,62.,up));
+   v=min(orig-.13*gap,v-.90*inRoll*ga(dy/5.8));
+   shine+=(.060*ga((up-14.)/6.7)-.098*ga((up-3.6)/4.8))*m_round*bulb;
+   shine-=.058*open*outer*ga((up-1.6)/3.45);
+ }else{
+   float down=max(0.,db);
+   float roll=(.179*g+.68*joy-2.95*m_round+2.3*p.press)*outer;
+   float local=bot-orig-roll*s(0.,26.,down);
+   float peel=s(13.,83.,down);
+   float skin=mx(local,hinge,peel);
+   v-=skin;
+   v=max(orig+.13*gap,v+.70*inRoll*ga(db/5.4));
+   shine+=m_round*bulb*(.097*ga((down-12.)/7.8)-.110*ga((down-30.)/9.8));
+   shine+=open*bulb*(.015*ga((down-13.)/7.)-.058*ga((down-2.)/4.85)-.041*ga((down-30.)/10.));
+ }
+ shine-=.064*m_round*rad((ax-.86*W)/15.,(b-2.)/13.);
+ shine-=.071*joy*rad((ax-W-6.)/10.,(b+13.*joy-.84)/12.);
+ return Lip(ux,v,top,bot,coverage,cap,aa,w,W,shine*light);
+}
+vec3 mouth(float x,float y,P p){
+ Lip j=surface(x,y,p);
+ vec3 c=B(j.x,j.y)*j.light;
+ if(j.alpha<=.00001)return c;
+ float gap=j.bot-j.top;
+ vec3 deep=inside(x-533.,y,j.w,y-j.top,j.top,j.bot,j.cap,gap,p);
+ return mx(c,deep,j.alpha);
+}
+// Eyelids and gaze use different constraints. Blink covers the pupil without squashing it.
+vec3 gaze(float x,float y,P p){
+ bool R=x>530.;
+ float mSign=R?1.:-1.;
+ float X=R?627.:428.,Y=R?422.:428.;
+ float xlocal=x-X,ylocal=y-Y,w=xlocal/46.7;
+ float side=1.-s(.83,1.36,abs(w)), arch=min1(1.-w*w);
+ float roll=-mSign*w*5.2;
+ float h=roll-1.7;
+ float up=h-17.2*arch;
+ float low=h+16.7*arch+2.*w*mSign;
+ float blink=min1(p.blink*(R?1.:.997));
+ float brows=p.raise+(R?p.browDelta:-p.browDelta);
+ float reduceLid= (.08*p.cheek-.045*p.wide-.008*brows)*arch;
+ float adj=arch*(3.10*p.cheek+2.9*p.smile-2.5*p.wide);
+ float upper=up+3.*reduceLid+2.9*p.cheek*arch+min(4.,max(-3.5,p.gazeY*.37))*arch-2.0*arch*p.wide-brows*1.5*arch;
+ float bottom=low-adj;
+ float lash=h+13.8*arch;
+ float shut=mx(upper,lash,blink);
+ float lo=mx(bottom,lash,blink);
+ float ct=clamp(ylocal,shut,lo+.01);
+ float uvx=x,uvy=y;
+ float dy=ylocal-shut;
+ float fx=1.-s(46.,63.,abs(xlocal));
+ float eyeDepth=(R?622.:434.);
+ float field=(1.-s(18.5,36.3,abs(x-eyeDepth-p.gazeX*.5)))*
+   s(upper,upper+4.,ylocal)*(1.-s(bottom-4.,bottom,ylocal));
+ float blinkroll=0.;
+ float eyelid=shut-up;
+ float u=ylocal;
+ if(ylocal<shut){u-=eyelid*(1.-s(7.,50.,-dy))*side;}
+ else if(ylocal>lo){u+=(low-lo)*(1.-s(7.,34.,ylocal-lo))*side;}
+ else {
+   float a=s(0.,1.,min1((ylocal-shut)/max(.01,lo-shut)));
+   u+=mx(1.-s(.04,.38,blink),0.,blink)*((up-upper)*(1.-a)+(low-bottom)*a)*side;
+ }
+ float cornea=(1.-s(16.,38.,abs(x-eyeDepth-p.gazeX*.5)))*s(up+.25,up+6.,u)*(1.-s(low-5.,low+.3,u))*(1.-s(.08,.71,blink));
+ if(ylocal<shut||ylocal>lo)cornea=0.;
+ vec3 c=B(x-p.gazeX*cornea,Y+u-p.gazeY*cornea);
+ if(blink>.003){
+  float xx=R?1340.55+xlocal*.493:1241.+xlocal*.525;
+  float yy=(R?230.1:231.65)-6.45*w*w+(R?-1.38:.28)*w;
+  float dist=ylocal-shut;
+  vec3 closed=E(xx,yy+dist*.515)* (R?vec3(1.046,1.048,1.063):vec3(1.017,1.047,1.065));
+  float mixX=1.-s(.80,1.15,abs(w-mSign*.026));
+  float amt=mx(s(.10,.43,blink)*(1.-s(1.,6.,dist)),1.,s(.66,.954,blink));
+  float blend=amt*mixX*(1.-s(9.,39.,abs(dist)));
+  c=mx(c,closed,blend);
+ }
+ return mx(B(x,y),c,fx*(1.-s(42.,58.,abs(ylocal))));
+}
+Point mapHead(float x,float y,P p){
+ // Inverse of a small turn about the upper neck with depth for muzzle, cheeks, nose and sockets
+ float b= p.breath;
+ float core=1.-s(648.,961.,y);
+ float torso=s(649.,929.,y);
+ float xx=x-524.;
+ float ends= s(496.,865.,y)*s(108.,216.,abs(xx))*(1.-s(302.,412.,abs(xx)));
+ float arm=p.body;
+ float ws=xx/480.;
+ float kX=x-p.x*core-arm*(1.-core)-ends*p.hair-xx*b*.006*torso;
+ float kY=y-p.y*core+(b*6.+p.lift+ws*p.body*.25)*(1.-core)+b*1.8*core;
+ float cx=kX-522.,cy=kY-627.;
+ float r=p.tilt*(core+.22*ends*(1.-core));
+ float u=cos(r)*cx+sin(r)*cy+522.;
+ float v=cos(r)*cy-sin(r)*cx+627.;
+ float hh=1.-s(700.,914.,v);
+ float dx=u-526.,dy=v-432.;
+ float area=rad(dx/272.,dy/355.);
+ float shell=1.-s(232.,335.,abs(dx));
+ float oval=1.-s(0.22,1.58,sq(dx/221.)+sq(dy/343.));
+ float nose=rad((dx-4.)/56.,(dy-92.)/83.);
+ float depth=129.*area+52.*nose+33.*rad((dx-6.)/110.,(dy-190.)/109.)
+       -13.*rad((abs(dx)-96.)/59.,(dy+7.)/47.)-30.*(1.-oval)
+       +25.*rad((dx-6.)/106.,(dy-270.)/86.);
+ float t=hh*(depth-14.);
+ u-=p.yaw*t;
+ v-=p.pitch*t;
+ u+=.47*sq(p.yaw)*dx*hh*area;
+ v+=.38*sq(p.pitch)*dy*hh*area;
+ float light=1.+area*(p.yaw*(dx*.00109-nose*.035)+p.pitch*dy*.00041);
+ // Small lift from zygomatic area; outer cheek has no vertical jaw warp.
+ float smile=p.smile, joy=p.cheek;
+ float side=abs(u-531.);
+ float cheek=rad((side-116.)/51.,(v-538.)/63.)*(1.-s(510.,612.,v))*(1.-s(142.,187.,side));
+ float corner=rad((side-90.)/33.,(v-608.)/37.)*s(58.,95.,side)*(1.-s(626.,669.,v))*(1.-s(121.,163.,side));
+ float sgn=u-531.>0.?1.:-1.;
+ v+=cheek*(joy*3.55+smile*1.30)+corner*(smile*2.15);
+ u-=sgn*(cheek*(joy*1.02+smile*.44)+smile*.94*corner);
+ v+=rad((side-101.)/58.,(v-484.)/42.)*joy*4.8;
+ float noseLift=rad((side-43.)/34.,(v-545.)/31.);
+ v+=noseLift*smile*1.43;
+ u-=sgn*smile*.82*noseLift;
+
+ // Shape change across the masseter and mouth corners, not the whole cheek.
+ float tension=rad((side-100.)/33.,(v-634.)/49.);
+ float mound=rad((side-102.)/41.,(v-577.)/47.);
+ float activate=s(480.,540.,v)*(1.-s(676.,716.,v))*s(38.,79.,side)*(1.-s(135.,178.,side));
+ u+=sgn*activate*(tension*(p.purse*2.62+.074*p.jaw-.12*p.spread)-mound*.70*p.smile);
+ v+=activate*(mound*(.45*p.liftLip+.83*p.smile)-tension*(p.jaw*.12+.8*p.purse));
+ light+=activate*(.016*mound*p.smile-.019*tension*p.purse);
+
+ // forehead, two eyebrows and slight asymmetry
+ float bd=u>526.?1.:-1.;
+ float bx=u-(bd<0.?418.:620.),by=v-(bd<0.?366.:360.);
+ float brow=rad(bx/74.,by/37.);
+ v+=brow*(p.raise*14.+bd*p.browDelta*8.0+p.wide*3.05-bd*bx*.027*p.raise);
+ light*=1.+.021*cheek*joy-.038*rad((side-86.)/21.,(v-581.)/45.)*smile;
+ return Point(u,v,light);
+}
+vec3 shade(Point f,P p){
+ float u=f.x,v=f.y;
+ vec3 col;
+ if (u>347. &&u<713.&&v>355.&&v<497.) col=gaze(u,v,p);
+ else if(v>541.&&v<861.&&u>346.&&u<725.)col=mouth(u,v,p);
+ else col=B(u,v);
+ if(v<7.)col=mx(mx(B(92.,4.),B(912.,5.),min1((u-80.)/818.)),col,s(-2.,6.,v));
+ return col*f.light;
+}
+
+void main(){
+ vec2 h=view.xy+vec2(gl_FragCoord.x,view.z*4./3.-gl_FragCoord.y)*936./view.z;
+ P p=P(state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10],state[11],state[12],state[13],state[14],state[15],state[16],state[17],state[18],state[19],state[20],state[21],state[22],state[23],state[24],state[25]);
+ Point f=mapHead(h.x,h.y,p);
+ frag=vec4(shade(f,p)*(1./255.),1.);
+}

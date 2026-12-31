@@ -214,7 +214,14 @@ fun BentoBlockContainer(
     onRequestLocationPermission: () -> Unit = {},
     onPickPhotos: (String) -> Unit,
     onShufflePhoto: (String) -> Unit,
-    onRefreshWeather: (String) -> Unit
+    onRefreshWeather: (String) -> Unit,
+    moriHomeActive: Boolean = true,
+    globalReducedMotion: Boolean = false,
+    voiceUi: com.personal.foldbento.voice.VoiceUiSnapshot = com.personal.foldbento.voice.VoiceUiSnapshot(),
+    activeMoriTurn: dev.mori.b4.MoriTurn? = null,
+    isAudioRecordCapturing: Boolean = false,
+    onToggleMoriVoice: () -> Unit = {},
+    onStopVoice: () -> Unit = {}
 ) {
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
@@ -512,6 +519,20 @@ fun BentoBlockContainer(
                 onAdjust = { delta -> onAdjustMetricValue(block.id, delta) },
                 onConfigure = onEditBlock,
                 onLongPress = onLongPressEnterEdit
+            )
+            BlockType.MORI_VOICE_CARD -> com.personal.foldbento.voice.MoriVoiceWidgetCard(
+                block = block,
+                colors = colors,
+                editMode = editMode,
+                isHomeActive = moriHomeActive,
+                globalReducedMotion = globalReducedMotion,
+                voiceUi = voiceUi,
+                activeMoriTurn = activeMoriTurn,
+                isAudioRecordCapturing = isAudioRecordCapturing,
+                onToggleVoice = onToggleMoriVoice,
+                onStopVoice = onStopVoice,
+                onLongPressEdit = onLongPressEnterEdit,
+                modifier = cardFill
             )
         }
 
@@ -865,6 +886,7 @@ private fun blockTypeKoreanLabel(type: BlockType): String = when (type) {
     BlockType.PROJECT_TRACKER -> "프로젝트 진행률"
     BlockType.UP_NEXT_TIMELINE -> "다음 일정"
     BlockType.METRIC_COUNTER -> "목표 카운터"
+    BlockType.MORI_VOICE_CARD -> "모리 · 음성 대화"
 }
 
 /**
