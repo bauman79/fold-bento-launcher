@@ -67,6 +67,7 @@ class V390MoriWidgetTest {
         )
         assertEquals(1.0f, blk.moriMouthStrength, 0.0001f)
         assertFalse(blk.moriReducedMotion)
+        assertEquals(0, blk.moriSyncOffsetMs)
     }
 
     @Test

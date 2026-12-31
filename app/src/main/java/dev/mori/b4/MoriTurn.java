@@ -103,12 +103,22 @@ public final class MoriTurn {
         long v=cues.get((int)i&(N-1));
         return (v>>>32)==i+1?v:0;
     }
+    private volatile int syncOffsetMs = 0;
+
+    /** Optional latency offset in ms (positive delays lip motion to match Bluetooth/speaker output). */
+    public void setSyncOffsetMs(int ms){
+        syncOffsetMs=max(-80,min(200,ms));
+    }
+
     /** Renderer only. smoothed energy, rounding, spread, frication, 10 ms bins. */
     void sampleAt(long ns,float[] x){
         x[0]=x[1]=x[2]=x[3]=0;
         long f=frame;
-        if(dead||f<0||f>=end||ns-updateNs>120000000L)return;
-        long k=f/window;if(at(k)==0)return;
+        if(dead||f<0||ns-updateNs>120000000L)return;
+        int offMs=syncOffsetMs;
+        long adj=offMs==0?f:f-(long)offMs*rate/1000L;
+        if(adj<0||adj>=end)return;
+        long k=adj/window;if(at(k)==0)return;
         float sum=0;
         for(int i=-2;i<=3;i++){
             long r=at(k+i);if(r==0)continue;

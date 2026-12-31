@@ -94,12 +94,14 @@ fun MoriVoiceWidgetCard(
     val isRecording = computeMoriMicActive(voiceUi, isAudioRecordCapturing)
     val reducedMotion = block.moriReducedMotion || globalReducedMotion
     val mouthStrength = block.moriMouthStrength.coerceIn(0.5f, 1.2f)
+    val syncOffsetMs = block.moriSyncOffsetMs.coerceIn(-50, 150)
 
     var widgetRef by remember { mutableStateOf<MoriWidget?>(null) }
     var lastActive by remember { mutableStateOf<Boolean?>(null) }
     var lastEdit by remember { mutableStateOf<Boolean?>(null) }
     var lastReduced by remember { mutableStateOf<Boolean?>(null) }
     var lastStrength by remember { mutableStateOf<Float?>(null) }
+    var lastSyncOffset by remember { mutableStateOf<Int?>(null) }
     var lastMode by remember { mutableStateOf<MoriMotion.Mode?>(null) }
     var lastMic by remember { mutableStateOf<Boolean?>(null) }
     var lastTurn by remember { mutableStateOf<MoriTurn?>(null) }
@@ -155,6 +157,7 @@ fun MoriVoiceWidgetCard(
                     setEditing(editMode)
                     setReducedMotion(reducedMotion)
                     setMouthStrength(mouthStrength)
+                    setSyncOffsetMs(syncOffsetMs)
                     showState(moriMode, isRecording)
                     if (moriMode == MoriMotion.Mode.SPEAKING && activeMoriTurn != null) {
                         setReply(activeMoriTurn)
@@ -178,6 +181,10 @@ fun MoriVoiceWidgetCard(
                 if (lastStrength != mouthStrength) {
                     view.setMouthStrength(mouthStrength)
                     lastStrength = mouthStrength
+                }
+                if (lastSyncOffset != syncOffsetMs) {
+                    view.setSyncOffsetMs(syncOffsetMs)
+                    lastSyncOffset = syncOffsetMs
                 }
                 if (lastMode != moriMode || lastMic != isRecording) {
                     view.showState(moriMode, isRecording)

@@ -56,6 +56,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     private volatile Mode mode=Mode.IDLE;
     private volatile boolean reduced;
     private volatile float strength=1;
+    private volatile int syncOffsetMs=0;
     private SurfaceTexture target;
     private Worker running;
 
@@ -125,8 +126,14 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     }
     public void setReducedMotion(boolean value){reduced=value;}
     public void setMouthStrength(float value){strength=value;}
+    public void setSyncOffsetMs(int ms){
+        syncOffsetMs=ms;
+        MoriTurn activeTurn=current.get();
+        if(activeTurn!=null)activeTurn.setSyncOffsetMs(ms);
+    }
     /** Reject stale callbacks in your session coordinator BEFORE calling this method. */
     public void setReply(MoriTurn turn){
+        if(turn!=null)turn.setSyncOffsetMs(syncOffsetMs);
         MoriTurn old=current.getAndSet(disposed||!active?null:turn);
         if(old!=null&&old!=turn)old.cancel();
         if((disposed||!active)&&turn!=null)turn.cancel();
@@ -233,7 +240,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
                         if(actions!=null)actions.onMotionAvailable(true);
                     });
                 }
-                int ms=status==Mode.SPEAKING?33:reduced?450:status==Mode.IDLE?84:66;
+                int ms=status==Mode.SPEAKING?16:reduced?450:status==Mode.IDLE?84:50;
                 // Hold the last gentle pose when reduced motion is on; keep speech responsive.
                 if(!done.get()){
                     long cost=(System.nanoTime()-ns)/1000000;

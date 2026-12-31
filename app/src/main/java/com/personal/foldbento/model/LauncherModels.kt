@@ -311,7 +311,8 @@ data class DashboardBlock(
     val widgetMonochrome: Boolean = false,
     // MORI_VOICE_CARD
     val moriMouthStrength: Float = 1.0f,
-    val moriReducedMotion: Boolean = false
+    val moriReducedMotion: Boolean = false,
+    val moriSyncOffsetMs: Int = 0
 ) {
     /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
     fun gridUnits(): Int = when (widthSpan) {

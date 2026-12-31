@@ -2435,6 +2435,37 @@ private fun BlockEditorExtendedTypeContent(
                         },
                         valueRange = 0.5f..1.2f
                     )
+                    val curOffset = block.moriSyncOffsetMs.coerceIn(-50, 150)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "립싱크 타이밍 보정: ${if (curOffset > 0) "+${curOffset}ms" else "${curOffset}ms"}",
+                            color = colors.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (curOffset != 0) {
+                            androidx.compose.material3.TextButton(onClick = { onUpdateBlock(block.copy(moriSyncOffsetMs = 0)) }) {
+                                Text("0ms 초기화", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "블루투스 이어폰 등 소리가 늦게 들리면 +쪽으로 올려 입과 소리를 맞추세요.",
+                        color = colors.muted,
+                        fontSize = 10.5.sp
+                    )
+                    Slider(
+                        value = curOffset.toFloat(),
+                        onValueChange = { v ->
+                            val snapped = (kotlin.math.round(v / 10f) * 10).toInt().coerceIn(-50, 150)
+                            onUpdateBlock(block.copy(moriSyncOffsetMs = snapped))
+                        },
+                        valueRange = -50f..150f
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

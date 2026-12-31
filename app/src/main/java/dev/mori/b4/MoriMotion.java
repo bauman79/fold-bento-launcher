@@ -29,36 +29,56 @@ public final class MoriMotion {
         double f=(elapsed*60)%N;int i=(int)f;float w=(float)(f-i);
         for(int k=0;k<C;k++)p[k]=track[i*C+k]*(1-w)+track[((i+1)%N)*C+k]*w;
         if(reply!=prior){
-            open=round=wide=air=jaw=pulse=slow=0;prior=reply;
+            if(reply==null||reply.isCancelled()||mode!=Mode.SPEAKING){
+                if(mode!=Mode.SPEAKING||(reply!=null&&reply.isCancelled())){
+                    open=round=wide=air=jaw=pulse=slow=0;
+                }
+            }
+            prior=reply;
         }
-        boolean talking=mode==Mode.SPEAKING&&reply!=null&&!reply.isCancelled();
+        boolean cancelled=reply!=null&&reply.isCancelled();
+        boolean talking=mode==Mode.SPEAKING&&reply!=null&&!cancelled;
         if(talking)reply.sampleAt(ns,input);
         float v=talking?input[0]:0;
-        float base=talking?input[1]*.78f:0,stretch=talking?input[2]:0,fr=talking?input[3]:0;
-        round=damp(round,base,dt,.042);wide=damp(wide,stretch,dt,.045);air=damp(air,fr,dt,.03);
+        float base=talking?input[1]*.84f:0,stretch=talking?input[2]*1.08f:0,fr=talking?input[3]:0;
+        round=damp(round,base,dt,.036);wide=damp(wide,stretch,dt,.038);air=damp(air,fr,dt,.028);
         float gain=Float.isNaN(intensity)?1f:max(.5f,min(1.2f,intensity));
-        float target=max(0f,22.1f*v*(1-.47f*round-.32f*wide)-.45f);
-        open=damp(open,min(22.3f,target*gain),dt,target*gain>open?.025:.037);
-        jaw=damp(jaw,min(9.4f,target*gain*.405f*(1-.21f*round)),dt,.056);
-        if(!talking){open=jaw=wide=round=air=0;}
+        float target=max(0f,22.1f*v*(1-.45f*round-.30f*wide)-.42f);
+        // Korean syllable articulation: crisp attack (19ms) + smooth natural release (44ms)
+        open=damp(open,min(22.3f,target*gain),dt,target*gain>open?.019:.044);
+        jaw=damp(jaw,min(9.4f,target*gain*.405f*(1-.21f*round)),dt,target*gain*.405f>jaw?.044:.058);
+        if(mode!=Mode.SPEAKING||cancelled){
+            open=jaw=wide=round=air=0;
+        }else if(!talking){
+            // Smooth mouth close when a speaking turn drains naturally
+            open=damp(open,0f,dt,.045);
+            jaw=damp(jaw,0f,dt,.052);
+            wide=damp(wide,0f,dt,.045);
+            round=damp(round,0f,dt,.045);
+            air=damp(air,0f,dt,.035);
+        }
         if(open<.19f&&v==0)open=0;
         if(jaw<.12f&&v==0)jaw=0;
-        pulse=damp(pulse,v,dt,.093);slow=damp(slow,v,dt,.19);
-        listen=damp(listen,mode==Mode.LISTENING?1:0,dt,.29);
-        ponder=damp(ponder,mode==Mode.THINKING?1:0,dt,.34);
-        float g=reduce?0:.51f+.34f*slow+.11f*listen;
+        pulse=damp(pulse,v,dt,.082);slow=damp(slow,v,dt,.18);
+        listen=damp(listen,mode==Mode.LISTENING?1:0,dt,.26);
+        ponder=damp(ponder,mode==Mode.THINKING?1:0,dt,.30);
+        float g=reduce?0:.52f+.36f*slow+.12f*listen;
         for(int k=0;k<9;k++)p[k]*=g;
-        p[1]+=(reduce?0:.042f*(slow-pulse)-.029f*listen);
-        p[4]+=(reduce?0:3.8f*(slow-pulse));
-        p[9]=reduce?0:.57f*p[9]+2*ponder;p[10]=reduce?0:.6f*p[10];
+        float emphasis=max(-0.5f,min(0.8f,pulse-slow));
+        float listenNod=reduce?0:(float)(Math.sin(elapsed*2.05)*0.016f*listen);
+        float ponderTilt=reduce?0:(float)(Math.sin(elapsed*1.15)*0.012f*ponder);
+        p[1]+=(reduce?0:-.052f*emphasis-.032f*listen+listenNod);
+        p[2]+=(reduce?0:ponderTilt);
+        p[4]+=(reduce?0:4.4f*(slow-pulse)+1.2f*listenNod*40f);
+        p[9]=reduce?0:.57f*p[9]+2.4f*ponder;p[10]=reduce?0:.6f*p[10]+0.8f*ponder;
         if(reduce)p[11]=0;
-        p[12]=reduce?0:.44f*p[12]+.43f*(pulse-slow)+.19f*listen+.1f*ponder;
+        p[12]=reduce?0:.44f*p[12]+.54f*emphasis+.22f*listen+.14f*ponder;
         p[13]*=reduce?0:.46f;p[14]*=reduce?0:.34f;
-        float smile=reduce?0:.16f*p[19]+.072f*slow+.087f*listen;
-        p[15]=.85f*smile+.15f*wide;p[16]=open;p[17]=3*wide-4.15f*round-.3f*air;
-        p[18]=round;p[19]=smile;p[20]=1.8f*wide+open*.091f-1.37f*round;
-        p[21]=.6f*air*(1-pulse);p[22]=1-.68f*round;p[23]=.24f*pulse+.31f*air;
-        p[24]=(reduce?0:.14f*p[24])+.09f*wide;p[25]=jaw;
+        float smile=reduce?0:.16f*p[19]+.082f*slow+.105f*listen;
+        p[15]=.85f*smile+.16f*wide;p[16]=open;p[17]=3.25f*wide-4.35f*round-.3f*air;
+        p[18]=round;p[19]=smile;p[20]=1.9f*wide+open*.091f-1.42f*round;
+        p[21]=.6f*air*(1-pulse);p[22]=1-.68f*round;p[23]=.26f*pulse+.32f*air;
+        p[24]=(reduce?0:.14f*p[24])+.10f*wide;p[25]=jaw;
         return p;
     }
 }
