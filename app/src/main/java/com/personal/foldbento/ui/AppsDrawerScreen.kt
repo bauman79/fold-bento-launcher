@@ -144,7 +144,7 @@ fun AppsDrawerScreen(
         recentPackages.filterNot { it in hiddenSet }.mapNotNull { appsByPkg[it] }.take(if (foldMode == FoldMode.MAIN) 6 else 5)
     }
     val filtered = remember(visibleApps, query) {
-        if (query.isBlank()) visibleApps else visibleApps.filter { KoreanSearchUtil.matches(it.label, query) }
+        if (query.isBlank()) visibleApps else visibleApps.filter { KoreanSearchUtil.matches(it.label, query, it.packageName) }
     }
     val columns = if (foldMode == FoldMode.MAIN) 5 else 4
     val endPadding = if (foldMode == FoldMode.MAIN) 80.dp else 16.dp

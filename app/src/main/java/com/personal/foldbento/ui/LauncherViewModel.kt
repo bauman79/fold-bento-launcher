@@ -102,11 +102,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             override fun launchAppByName(query: String): String? {
                 val apps = _installedApps.value
-                val matched = apps.firstOrNull { it.label.equals(query, ignoreCase = true) }
-                    ?: apps.firstOrNull { it.label.contains(query, ignoreCase = true) }
-                    ?: apps.firstOrNull { it.packageName.contains(query, ignoreCase = true) }
+                val matched = com.personal.foldbento.data.KoreanSearchUtil.findBestApp(apps, query)
                     ?: return null
-                appsRepo.launchApp(matched.packageName)
+                appsRepo.launchApp(matched.packageName, matched.activityName)
                 return matched.label
             }
 

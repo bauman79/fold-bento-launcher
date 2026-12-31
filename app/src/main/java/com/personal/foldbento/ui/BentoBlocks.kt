@@ -5150,7 +5150,7 @@ private fun QuickSearchCard(
 
     val matchedApps = remember(installedApps, query) {
         if (query.isBlank()) emptyList()
-        else installedApps.filter { KoreanSearchUtil.matches(it.label, query) }.take(5)
+        else installedApps.filter { KoreanSearchUtil.matches(it.label, query, it.packageName) }.take(5)
     }
 
     fun launchWebSearch(naver: Boolean) {
