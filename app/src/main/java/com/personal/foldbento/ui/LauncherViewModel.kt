@@ -155,6 +155,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         lookCamera = lookCamera
     )
 
+    private val voicePreviewer = com.personal.foldbento.voice.VoicePreviewer(
+        voiceAudioEngine, java.io.File(application.cacheDir, "voice_preview"), viewModelScope
+    )
+    val voicePreview: StateFlow<com.personal.foldbento.voice.VoicePreviewUi> = voicePreviewer.ui
+
     private val _localModelImportProgress = MutableStateFlow<Float?>(null)
     val localModelImportProgress: StateFlow<Float?> = _localModelImportProgress.asStateFlow()
 
@@ -1500,6 +1505,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             chosen.label
         }
         voiceOwnedByMori = false
+        voicePreviewer.stop()
         voiceSessionController.toggleSession(
             settings = st.voiceSettings,
             characterName = name,
@@ -1556,6 +1562,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             onNeedsSetup("마이크 권한이 필요합니다. 음성 설정에서 허용해 주세요.")
             return false
         }
+        voicePreviewer.stop()
         val started = voiceSessionController.toggleSession(
             settings = effectiveSettings,
             characterName = personaName,
@@ -1589,6 +1596,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun stopVoiceConversation(reason: String = "manual") {
         voiceOwnedByMori = false
+        voicePreviewer.stop()
         voiceSessionController.stopSession(reason)
     }
 
@@ -1663,7 +1671,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showToast("저장된 대화 기억을 모두 삭제했습니다")
     }
 
+    fun previewVoice(provider: com.personal.foldbento.voice.VoiceProvider, voice: String) {
+        if (voiceSessionController.uiState.value.sessionState.isActive) {
+            showToast("대화를 끝낸 뒤 들어볼 수 있어요")
+            return
+        }
+        val settings = _state.value.voiceSettings
+        voicePreviewer.play(
+            provider, settings.copy(provider = provider).activeModel(), voice,
+            voiceKeyVault.getKey(provider).orEmpty(), settings.outputGain
+        )
+    }
+
+    fun stopVoicePreview() = voicePreviewer.stop()
+
     fun testVoiceSpeaker() {
+        voicePreviewer.stop()
         voiceAudioEngine.setOutputGain(_state.value.voiceSettings.outputGain)
         voiceAudioEngine.playTestTone { diag ->
             viewModelScope.launch {
@@ -1742,6 +1765,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             pendingTodoCount = pendingTodos.size,
             firstTodoTitle = pendingTodos.firstOrNull()?.title
         )
+        voicePreviewer.stop()
         voiceSessionController.speakOneShotBriefing(text, _state.value.voiceSettings.outputGain)
     }
 
@@ -1833,6 +1857,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        voicePreviewer.stop()
         voiceSessionController.stopSession("viewmodel_cleared")
     }
 
@@ -1867,10 +1892,10 @@ fun resolveEffectiveMoriVoiceSettings(
     return base.copy(
         provider = effectiveProvider,
         geminiVoice = if (effectiveProvider == com.personal.foldbento.voice.VoiceProvider.GEMINI_LIVE && voiceOverride.isNotBlank()) {
-            effectiveProvider.voiceOrDefault(voiceOverride)
+            voiceOverride.takeIf { it in effectiveProvider.supportedVoices } ?: base.geminiVoice
         } else base.geminiVoice,
         openAiVoice = if (effectiveProvider == com.personal.foldbento.voice.VoiceProvider.OPENAI_REALTIME && voiceOverride.isNotBlank()) {
-            effectiveProvider.voiceOrDefault(voiceOverride)
+            voiceOverride.takeIf { it in effectiveProvider.supportedVoices } ?: base.openAiVoice
         } else base.openAiVoice
     )
 }

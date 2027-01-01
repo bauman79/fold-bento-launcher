@@ -67,6 +67,8 @@ interface RealtimeVoiceListener {
 interface RealtimeVoiceClient {
     fun connect(sessionId: Long, apiKey: String, config: VoiceSessionConfig, listener: RealtimeVoiceListener)
     fun sendAudioPcm(pcm16Bytes: ByteArray)
+    /** A typed line the model should answer aloud. */
+    fun sendText(text: String) {}
     /** One camera frame. Returns false when it was dropped (not connected, or the network is behind). */
     fun sendCameraFrame(jpeg: ByteArray): Boolean = false
     /** The camera was turned off; [offFrame] is a picture that says so. */
@@ -411,6 +413,9 @@ class GeminiLiveClient(
             ).toString()
         }
 
+        fun buildTextInputJson(text: String): String =
+            JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString()
+
         fun buildCameraInputJson(jpeg: ByteArray): String = JSONObject().put(
             "realtimeInput",
             JSONObject().put(
@@ -709,6 +714,10 @@ class GeminiLiveClient(
         ws.send(buildAudioInputJson(pcm16Bytes))
     }
 
+    override fun sendText(text: String) {
+        webSocket?.send(buildTextInputJson(text))
+    }
+
     override fun sendCameraFrame(jpeg: ByteArray): Boolean {
         val ws = webSocket?.takeIf { setupComplete } ?: return false
         if (ws.queueSize() > MAX_QUEUED_BYTES_FOR_FRAME) return false
@@ -871,6 +880,14 @@ class OpenAiRealtimeClient(
             return JSONObject().put("type", "session.update").put("session", sessionObj).toString()
         }
 
+        fun buildTextItemJson(text: String): String = JSONObject()
+            .put("type", "conversation.item.create")
+            .put(
+                "item",
+                JSONObject().put("type", "message").put("role", "user")
+                    .put("content", JSONArray().put(JSONObject().put("type", "input_text").put("text", text)))
+            ).toString()
+
         fun buildCameraItemJson(itemId: String, jpeg: ByteArray): String = JSONObject()
             .put("type", "conversation.item.create")
             .put(
@@ -1027,6 +1044,12 @@ class OpenAiRealtimeClient(
         val ws = webSocket ?: return
         val b64 = Base64.getEncoder().encodeToString(pcm16Bytes)
         ws.send(JSONObject().put("type", "input_audio_buffer.append").put("audio", b64).toString())
+    }
+
+    override fun sendText(text: String) {
+        val ws = webSocket ?: return
+        ws.send(buildTextItemJson(text))
+        ws.send(RESPONSE_CREATE)
     }
 
     /** Images stay in the conversation and are billed again every turn, so only the newest one is kept. */

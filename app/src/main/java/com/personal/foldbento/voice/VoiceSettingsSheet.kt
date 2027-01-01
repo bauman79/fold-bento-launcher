@@ -85,6 +85,9 @@ fun VoiceSettingsBottomSheet(
     onDeleteMemoryEntry: (String) -> Unit = {},
     onClearConversationMemory: () -> Unit = {},
     onTestSpeaker: () -> Unit = {},
+    voicePreview: VoicePreviewUi = VoicePreviewUi(),
+    onPreviewVoice: (VoiceProvider, String) -> Unit = { _, _ -> },
+    onStopPreview: () -> Unit = {},
     onEnableCompanion: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -547,31 +550,19 @@ fun VoiceSettingsBottomSheet(
                                     fontSize = 11.sp
                                 )
                             } else {
-                                val voices = if (activeProvider == VoiceProvider.GEMINI_LIVE) {
-                                    listOf("Kore", "Aoede", "Puck", "Charon")
-                                } else {
-                                    listOf("alloy", "coral", "shimmer", "verse")
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                    voices.forEach { voice ->
-                                        val active = settings.activeVoice() == voice
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(if (active) colors.darkCard else colors.surfaceAlt)
-                                                .border(1.dp, if (active) colors.accent else borderCol, RoundedCornerShape(9.dp))
-                                                .clickable {
-                                                    onUpdateSettings {
-                                                        if (activeProvider == VoiceProvider.GEMINI_LIVE) it.copy(geminiVoice = voice)
-                                                        else it.copy(openAiVoice = voice)
-                                                    }
-                                                }
-                                                .padding(vertical = 7.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) { Text(voice, color = if (active) colors.darkCardFg else colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                VoicePicker(
+                                    provider = activeProvider,
+                                    selected = settings.activeVoice(),
+                                    preview = voicePreview,
+                                    onPreview = { onPreviewVoice(activeProvider, it) },
+                                    onStop = onStopPreview,
+                                    onApply = { voice ->
+                                        onUpdateSettings {
+                                            if (activeProvider == VoiceProvider.GEMINI_LIVE) it.copy(geminiVoice = voice)
+                                            else it.copy(openAiVoice = voice)
+                                        }
                                     }
-                                }
+                                )
                             }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

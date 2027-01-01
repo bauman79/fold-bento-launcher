@@ -820,6 +820,7 @@ private fun LauncherRootScreen(
         }
     }
 
+    val voicePreview by viewModel.voicePreview.collectAsState()
     val simple = state.simpleMode
     var pickingSimple by remember { mutableStateOf(false) }
     if (simple.enabled || pickingSimple) {
@@ -2066,6 +2067,10 @@ private fun LauncherRootScreen(
                 onToggleCompanionExcluded = { viewModel.toggleCompanionExcludedBlock(block.id) },
                 onDuplicateBlock = { viewModel.duplicateBlock(block.id) },
                 onMoveBlockToTab = { targetTabId -> viewModel.moveBlockToTab(block.id, targetTabId) },
+                voiceSettings = state.voiceSettings,
+                voicePreview = voicePreview,
+                onPreviewVoice = viewModel::previewVoice,
+                onStopPreview = viewModel::stopVoicePreview,
                 onDismiss = { editingBlockId = null }
             )
         } else editingBlockId = null
@@ -2199,6 +2204,9 @@ private fun LauncherRootScreen(
             onToggleMemoryPin = { viewModel.toggleVoiceMemoryPin(it) },
             onDeleteMemoryEntry = { viewModel.deleteVoiceMemoryEntry(it) },
             onTestSpeaker = { viewModel.testVoiceSpeaker() },
+            voicePreview = voicePreview,
+            onPreviewVoice = viewModel::previewVoice,
+            onStopPreview = viewModel::stopVoicePreview,
             onEnableCompanion = { viewModel.setCompanionEnabled(true) },
             onDismiss = { showVoiceSettingsSheet = false }
         )

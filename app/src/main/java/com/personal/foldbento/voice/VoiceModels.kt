@@ -19,7 +19,7 @@ enum class VoiceProvider(
     GEMINI_LIVE(
         displayName = "Google Gemini Live",
         defaultModel = "gemini-live-1",
-        supportedVoices = listOf("Kore", "Puck", "Aoede", "Charon", "Fenrir", "Leda", "Orus", "Zephyr"),
+        supportedVoices = VoiceCatalog.gemini.map { it.id },
         defaultVoice = "Kore",
         inputSampleRateHz = 16_000,
         outputSampleRateHz = 24_000
@@ -27,7 +27,7 @@ enum class VoiceProvider(
     OPENAI_REALTIME(
         displayName = "OpenAI GPT Realtime",
         defaultModel = "gpt-realtime-2.1",
-        supportedVoices = listOf("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"),
+        supportedVoices = VoiceCatalog.openAi.map { it.id },
         defaultVoice = "marin",
         inputSampleRateHz = 24_000,
         outputSampleRateHz = 24_000

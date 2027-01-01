@@ -832,6 +832,10 @@ fun BlockEditorBottomSheet(
     onDuplicateBlock: () -> Unit,
     onMoveBlockToTab: (String) -> Unit,
     onToggleCompanionExcluded: () -> Unit = {},
+    voiceSettings: com.personal.foldbento.voice.VoiceSettings = com.personal.foldbento.voice.VoiceSettings(),
+    voicePreview: com.personal.foldbento.voice.VoicePreviewUi = com.personal.foldbento.voice.VoicePreviewUi(),
+    onPreviewVoice: (com.personal.foldbento.voice.VoiceProvider, String) -> Unit = { _, _ -> },
+    onStopPreview: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -1842,7 +1846,11 @@ fun BlockEditorBottomSheet(
                 BlockType.QUICK_SEARCH -> BlockEditorExtendedTypeContent(
                     block = block,
                     installedApps = installedApps,
-                    onUpdateBlock = onUpdateBlock
+                    onUpdateBlock = onUpdateBlock,
+                    voiceSettings = voiceSettings,
+                    voicePreview = voicePreview,
+                    onPreviewVoice = onPreviewVoice,
+                    onStopPreview = onStopPreview,
                 )
 
                 else -> Unit
@@ -1856,7 +1864,11 @@ fun BlockEditorBottomSheet(
 private fun BlockEditorExtendedTypeContent(
     block: DashboardBlock,
     installedApps: List<InstalledApp>,
-    onUpdateBlock: (DashboardBlock) -> Unit
+    onUpdateBlock: (DashboardBlock) -> Unit,
+    voiceSettings: com.personal.foldbento.voice.VoiceSettings,
+    voicePreview: com.personal.foldbento.voice.VoicePreviewUi,
+    onPreviewVoice: (com.personal.foldbento.voice.VoiceProvider, String) -> Unit,
+    onStopPreview: () -> Unit
 ) {
     val colors = LocalBentoColors.current
     Column(
@@ -2489,36 +2501,19 @@ private fun BlockEditorExtendedTypeContent(
                         }
                     }
 
-                    val voiceChoices = when (block.moriProviderOverride) {
-                        "GEMINI_LIVE" -> listOf("" to "기본", "Kore" to "Kore", "Aoede" to "Aoede", "Puck" to "Puck", "Charon" to "Charon")
-                        "OPENAI_REALTIME" -> listOf("" to "기본", "alloy" to "alloy", "coral" to "coral", "shimmer" to "shimmer", "verse" to "verse")
-                        else -> emptyList()
-                    }
-                    if (voiceChoices.isNotEmpty()) {
-                        Text("모리 전용 목소리", color = colors.muted, fontSize = 11.5.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                            voiceChoices.forEach { (code, label) ->
-                                val active = block.moriVoiceOverride == code
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (active) colors.darkCard else colors.surface)
-                                        .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(9.dp))
-                                        .clickable { onUpdateBlock(block.copy(moriVoiceOverride = code)) }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (active) colors.darkCardFg else colors.ink,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                    val moriProvider = com.personal.foldbento.voice.VoiceProvider.entries
+                        .firstOrNull { it.name == block.moriProviderOverride } ?: voiceSettings.provider
+                    if (!moriProvider.isLocalOnDevice) {
+                        Text("모리 목소리", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        com.personal.foldbento.voice.VoicePicker(
+                            provider = moriProvider,
+                            selected = block.moriVoiceOverride.takeIf { it in moriProvider.supportedVoices }.orEmpty(),
+                            preview = voicePreview,
+                            onPreview = { onPreviewVoice(moriProvider, it) },
+                            onStop = onStopPreview,
+                            onApply = { onUpdateBlock(block.copy(moriVoiceOverride = it)) },
+                            inheritedVoice = voiceSettings.copy(provider = moriProvider).activeVoice()
+                        )
                     }
 
                     OutlinedTextField(
