@@ -82,7 +82,7 @@ public final class MoriActor {
         boolean held=emotionLeft>0&&emotion!=MoriEmotion.NEUTRAL;
         MoriEmotion now=held?emotion:base;
         float power=(held?emotionPower:base==MoriEmotion.SLEEPY?.6f:.8f)*richness*(reduce?.25f:1);
-        for(int i=0;i<face.length;i++)face[i]=damp(face[i],now.target[i]*power,dt,held||base!=MoriEmotion.NEUTRAL?.17:.75);
+        for(int i=0;i<face.length;i++)face[i]=damp(face[i],now.target[i]*power*(i==MoriEmotion.LID&&!held?.45f:1),dt,held||base!=MoriEmotion.NEUTRAL?.17:.75);
 
         for(int i=0;i<g.length;i++)g[i]=0;
         if(gesture!=NONE){
@@ -108,7 +108,8 @@ public final class MoriActor {
         laugh=damp(laugh,laughing?1:0,dt,laughing?.085:speaking?.030:.14);
         if(laugh<.01f&&!laughing)laugh=0;
 
-        float lid=max(p[11],max(g[BLINK],face[MoriEmotion.LID]));
+        // Eyes never rest half closed: a drowsy lid only lowers a little, anything deeper is a passing movement.
+        float lid=max(p[11],max(g[BLINK],min(.28f,face[MoriEmotion.LID])));
         if(blinkTime>=0){
             blinkTime+=dt;
             float t=blinkTime;

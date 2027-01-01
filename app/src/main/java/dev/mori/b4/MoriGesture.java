@@ -45,7 +45,7 @@ public enum MoriGesture {
             case WINK: e=hump(t,.34f,.62f);out[WINKED]+=e;out[SMILE]+=.25f*e*k;out[TILT]+=.030f*e*k;break;
             case BIG_EYES: e=hump(t,.16f,.62f)*k;out[WIDE]+=.28f*e;out[RAISE]+=.30f*e;out[PITCH]-=.018f*e;break;
             case SIGH: e=hump(t,.35f,.45f)*k;out[BREATH]+=1.1f*e;out[LIFT]+=4f*e;
-                e=hump(t,.6f,.8f)*k;out[PITCH]+=.045f*e;out[BLINK]+=.55f*e;break;
+                e=hump(t,.6f,.8f)*k;out[PITCH]+=.045f*e;out[BLINK]+=.95f*hump(max(0f,min(1f,(t-.48f)/.46f)),.20f,.72f)*k;break;
             case GIGGLE: e=hump(t,.15f,.65f)*k;out[LIFT]+=4.5f*(float)abs(sin(PI*5*t))*e;out[PITCH]+=.022f*wave(t,4)*e;
                 break;
             case LOOK_AROUND: e=hump(t,.15f,.85f)*k;out[YAW]+=.100f*wave(t,1)*e;out[GAZE_X]+=6f*wave(t+.03f,1)*e;break;
@@ -57,7 +57,7 @@ public enum MoriGesture {
                 out[BLINK]+=.92f*top;out[PITCH]-=.026f*in;out[BREATH]+=1.1f*in;out[LIFT]+=5f*in;
                 out[RAISE]+=.16f*in;out[BROW]+=.16f*top;break;
             }
-            case STRETCH: e=hump(t,.4f,.62f)*k;out[LIFT]+=13f*e;out[PITCH]-=.050f*e;out[TILT]+=.05f*wave(t,1)*e;out[BLINK]+=.6f*e;break;
+            case STRETCH: e=hump(t,.4f,.62f)*k;out[LIFT]+=13f*e;out[PITCH]-=.050f*e;out[TILT]+=.05f*wave(t,1)*e;out[BLINK]+=.95f*hump(max(0f,min(1f,(t-.24f)/.50f)),.12f,.86f)*k;break;
             case GLANCE_SMILE: {
                 float away=hump(min(.999f,t/.5f),.35f,.7f)*(t<.5f?1:0)*k,back=t>.5f?hump((t-.5f)*2,.3f,.6f)*k:0;
                 out[YAW]-=.075f*away;out[GAZE_X]-=7f*away;out[SMILE]+=.50f*back;out[CHEEK]+=.42f*back;out[RAISE]+=.15f*back;break;

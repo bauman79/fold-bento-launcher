@@ -110,6 +110,16 @@ public final class AvatarChecks {
             if(k>222)late=Math.max(late,v[16]);}
         check(yGap>8&&purse>.4f&&wideMouth<1f&&shut>.8f&&late<1f,"yawn is round, covered and closes again");
 
+        // Night: lids rest only slightly lower and never stay half closed, even at the richest setting.
+        for(boolean told:new boolean[]{false,true}){
+            MoriActor dark=new MoriActor(new Random(5));dark.setNight(true);dark.setRichness(1.4f);dark.setIdlePlay(false);dark.setAutoGesture(false);
+            MoriMotion dm=new MoriMotion(d,dark);long dn=1;int half=0,stay=0;float rest=1;
+            for(int k=0;k<3000;k++){if(told&&k%300==0)dark.express(MoriEmotion.SLEEPY,MoriGesture.NONE,1);
+                float l=dm.pose(dn+=16000000L,IDLE,null,false,1)[11];if(k>200)rest=Math.min(rest,l);
+                stay=l>.30f&&l<.85f?stay+1:0;half=Math.max(half,stay);}
+            check(half<8&&rest>.05f&&rest<(told?.29f:.16f),told?"a sleepy face keeps its eyes open enough":"at night the lids rest only slightly lower");
+        }
+
         // Speaking: the actor must not touch lip channels.
         MoriActor loud=new MoriActor(new Random(3));loud.express(MoriEmotion.LAUGH,MoriGesture.YAWN,1);
         float[][] h=play(d,turn(mama,speech(mama,true),true),100,loud,false);boolean lips=true;

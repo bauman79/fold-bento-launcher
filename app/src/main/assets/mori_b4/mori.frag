@@ -138,17 +138,22 @@ vec3 mouth(float x,float y,P p){
  vec3 deep=inside(x-533.,y,j.w,y-j.top,j.top,j.bot,j.cap,gap,p);
  return mx(c,deep,j.alpha);
 }
-// Eyelids and gaze use different constraints. Blink covers the pupil without squashing it.
+// Lid margins measured on neutral.png, every 12 px from the outer to the inner corner. Right eye is mirrored.
+const float upL[9]=float[9](2.,-3.,-9.3,-13.4,-14.9,-14.2,-9.9,-.2,14.);
+const float upR[9]=float[9](4.,-1.4,-8.3,-13.5,-14.4,-13.5,-9.7,-.9,14.);
+const float loL[9]=float[9](-3.,1.2,9.7,14.3,15.1,14.4,12.9,12.1,11.);
+const float loR[9]=float[9](-3.,4.3,9.9,13.5,15.1,15.3,14.6,13.1,11.5);
+// Eyelids and gaze use different constraints. A lid carries its own lashes and covers the iris without squashing it.
 vec3 gaze(float x,float y,P p){
  bool R=x>530.;
  float mSign=R?1.:-1.;
  float X=R?627.:428.,Y=R?422.:428.;
  float xlocal=x-X,ylocal=y-Y,w=xlocal/46.7;
  float side=1.-s(.83,1.36,abs(w)), arch=min1(1.-w*w);
- float roll=-mSign*w*5.2;
- float h=roll-1.7;
- float up=h-17.2*arch;
- float low=h+16.7*arch+2.*w*mSign;
+ float h=-mSign*w*5.2-1.7;
+ float along=(48.-mSign*xlocal)/96.;
+ float low=R?m_interp(along,loR,9):m_interp(along,loL,9);
+ float up=min(low,R?m_interp(along,upR,9):m_interp(along,upL,9));
  // 2..3 is a one-eye wink carried on the same channel; 0..1 is the ordinary blink.
  float blink=p.blink>1.5?(R?min1(p.blink-2.):0.):min1(p.blink*(R?1.:.997));
  float brows=p.raise+(R?p.browDelta:-p.browDelta);
@@ -157,35 +162,33 @@ vec3 gaze(float x,float y,P p){
  float upper=up+3.*reduceLid+2.9*p.cheek*arch+min(4.,max(-3.5,p.gazeY*.37))*arch-2.0*arch*p.wide-brows*1.5*arch;
  float bottom=low-adj;
  float lash=h+13.8*arch;
- float shut=mx(upper,lash,blink);
- float lo=mx(bottom,lash,blink);
- float ct=clamp(ylocal,shut,lo+.01);
- float uvx=x,uvy=y;
- float dy=ylocal-shut;
+ // The upper lid does the work; the lower one only meets it at the end.
+ // It slides down in its own curve and flattens only where it touches: a straight half-closed lid looks angry.
+ float span=lash-upper,slide=mx(max(0.,span),30.,.22)*blink,k=12.*blink*(1.-blink)+.001;
+ float soft=max(k-abs(span-slide),0.)/k;
+ float shut=upper+(span>0.?max(0.,min(span,slide)-soft*soft*k*.25):span*s(.55,1.,blink));
+ float lo=max(shut,mx(bottom,min(bottom,lash),s(.45,1.,blink)));
  float fx=1.-s(46.,63.,abs(xlocal));
  float eyeDepth=(R?622.:434.);
- float field=(1.-s(18.5,36.3,abs(x-eyeDepth-p.gazeX*.5)))*
-   s(upper,upper+4.,ylocal)*(1.-s(bottom-4.,bottom,ylocal));
- float blinkroll=0.;
- float eyelid=shut-up;
- float u=ylocal;
- if(ylocal<shut){u-=eyelid*(1.-s(7.,50.,-dy))*side;}
- else if(ylocal>lo){u+=(low-lo)*(1.-s(7.,34.,ylocal-lo))*side;}
- else {
-   float a=s(0.,1.,min1((ylocal-shut)/max(.01,lo-shut)));
-   u+=mx(1.-s(.04,.38,blink),0.,blink)*((up-upper)*(1.-a)+(low-bottom)*a)*side;
- }
- float cornea=(1.-s(16.,38.,abs(x-eyeDepth-p.gazeX*.5)))*s(up+.25,up+6.,u)*(1.-s(low-5.,low+.3,u))*(1.-s(.08,.71,blink));
- if(ylocal<shut||ylocal>lo)cornea=0.;
- vec3 c=B(x-p.gazeX*cornea,Y+u-p.gazeY*cornea);
+ float dist=ylocal-shut,below=ylocal-lo;
+ // Between the lids: still, except where a wider eye has to show more than the photograph holds.
+ float a=s(0.,1.,min1(dist/max(.01,lo-shut)));
+ float u=ylocal+(max(0.,up-shut)*(1.-a)+min(0.,low-lo)*a)*side;
+ float near=1.-s(16.,38.,abs(x-eyeDepth-p.gazeX*.5));
+ float rim=s(up+.25,up+6.,u),foot=1.-s(low-5.,low+.3,u);
+ float gx=p.gazeX*near*rim*foot,gy=p.gazeY*near*(p.gazeY>0.?rim:foot);
+ vec3 c=B(x-gx,Y+u-gy);
+ c*=1.-.30*s(0.,6.,shut-up)*(1.-s(0.,8.,dist))*(1.-s(.8,1.,abs(w)));
+ // Above and below, skin and lashes travel with their lid.
+ if(dist<1.)c=mx(B(x,Y+ylocal-(shut-up)*(1.-s(5.,50.,-dist))*side),c,s(-1.,1.,dist));
+ if(below>-1.)c=mx(c,B(x,Y+ylocal+(low-lo)*(1.-s(7.,34.,below))*side),s(-1.,1.,below));
  if(blink>.003){
   float xx=R?1340.55+xlocal*.493:1241.+xlocal*.525;
   float yy=(R?230.1:231.65)-6.45*w*w+(R?-1.38:.28)*w;
-  float dist=ylocal-shut;
   vec3 closed=E(xx,yy+dist*.515)* (R?vec3(1.046,1.048,1.063):vec3(1.017,1.047,1.065));
-  float mixX=1.-s(.80,1.15,abs(w-mSign*.026));
-  float amt=mx(s(.10,.43,blink)*(1.-s(1.,6.,dist)),1.,s(.66,.954,blink));
-  float blend=amt*mixX*(1.-s(9.,39.,abs(dist)));
+  float mixX=1.-s(.84,1.20,abs(w-mSign*.026));
+  float amt=mx(s(.40,.80,blink)*(1.-s(0.,4.,dist)),1.,s(.72,.954,blink));
+  float blend=amt*mixX*(1.-s(mx(9.,16.,s(.6,1.,blink)),mx(39.,46.,s(.6,1.,blink)),abs(dist)));
   c=mx(c,closed,blend);
  }
  return mx(B(x,y),c,fx*(1.-s(42.,58.,abs(ylocal))));

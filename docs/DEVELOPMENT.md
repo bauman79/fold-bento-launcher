@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 47`, `versionName = "4.3.0"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 48`, `versionName = "4.3.1"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -125,7 +125,7 @@ javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d "$OUT"
   app/src/main/java/dev/mori/b4/MoriGesture.java \
   checks/MotionChecks.java checks/AvatarChecks.java
 java -cp "$OUT" dev.mori.b4.MotionChecks app/src/main/assets/mori_b4/motion.f32 "$OUT/poses.json"
-java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 18
+java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 20
 ```
 (이 VM에서는 `$ANDROID_HOME` 대신 `/opt/android-sdk` 경로 사용)
 
@@ -153,7 +153,7 @@ scripts/release.sh --publish  # 확인을 통과하면 main, APK, GitHub Release
 ```
 새 버전은 `versionCode`/`versionName`을 올리고 `docs/release-notes/vX.Y.Z.md`를 추가한 뒤 실행합니다.
 
-1. `app/build.gradle.kts`에서 `versionCode`(현재 46 → 이미 배포했다면 47 이상)와 `versionName` 증가
+1. `app/build.gradle.kts`에서 `versionCode`(배포한 값보다 크게)와 `versionName` 증가
 2. `./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace` 통과
 3. `aapt2 dump badging`으로 `versionCode`/`versionName` 확인
 4. `apksigner verify --print-certs`로 서명 인증서 DN이 `CN=FoldBento Personal`인지 확인
