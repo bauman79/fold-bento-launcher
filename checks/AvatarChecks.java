@@ -101,6 +101,15 @@ public final class AvatarChecks {
             moved=Math.max(moved,Math.max(Math.abs(v[0]),Math.max(Math.abs(v[2]),Math.abs(v[6]))));}
         check(moved==0,"reduced motion: no gestures at all");
 
+        // Yawn: a tall, narrow mouth with the teeth covered, eyes shut at the top and open at both ends.
+        MoriActor sleepy=new MoriActor(new Random(3));MoriMotion ym=new MoriMotion(d,sleepy);long yn=1;
+        for(int k=0;k<120;k++)ym.pose(yn+=16000000L,IDLE,null,false,1);
+        sleepy.express(MoriEmotion.NEUTRAL,MoriGesture.YAWN,1);float yGap=0,purse=0,wideMouth=0,shut=0,late=0;
+        for(int k=0;k<236;k++){float[] v=ym.pose(yn+=16000000L,IDLE,null,false,1);yGap=Math.max(yGap,v[16]);
+            if(v[16]>7){purse=Math.max(purse,v[18]);wideMouth=Math.max(wideMouth,v[17]);shut=Math.max(shut,v[11]);}
+            if(k>222)late=Math.max(late,v[16]);}
+        check(yGap>8&&purse>.4f&&wideMouth<1f&&shut>.8f&&late<1f,"yawn is round, covered and closes again");
+
         // Speaking: the actor must not touch lip channels.
         MoriActor loud=new MoriActor(new Random(3));loud.express(MoriEmotion.LAUGH,MoriGesture.YAWN,1);
         float[][] h=play(d,turn(mama,speech(mama,true),true),100,loud,false);boolean lips=true;

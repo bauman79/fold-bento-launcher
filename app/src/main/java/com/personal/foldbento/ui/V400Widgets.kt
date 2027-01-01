@@ -17,13 +17,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -42,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +75,8 @@ private fun maskSnippetValue(value: String): String {
 @Composable
 fun ClipboardSnippetsCard(
     block: DashboardBlock,
+    isHalfWidth: Boolean = false,
+    onToggleCollapsed: () -> Unit = {},
     modifier: Modifier = Modifier,
     onCopyFeedback: (String) -> Unit,
     onConfigure: () -> Unit,
@@ -84,6 +86,18 @@ fun ClipboardSnippetsCard(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
+
+    if (block.isCollapsed()) {
+        CollapsedWidgetTile(
+            icon = Icons.Rounded.ContentCopy,
+            title = widgetTitle(block),
+            summary = if (block.clipboardSnippets.isEmpty()) "비어 있음" else "문구 ${block.clipboardSnippets.size}개",
+            modifier = modifier,
+            onExpand = onToggleCollapsed,
+            onLongPress = onLongPress
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -98,8 +112,8 @@ fun ClipboardSnippetsCard(
                     onLongPress()
                 }
             )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -107,20 +121,15 @@ fun ClipboardSnippetsCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = block.title.ifBlank { "원탭 복사" },
+                text = widgetTitle(block),
                 color = colors.ink,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                text = "1-TAP COPY",
-                color = colors.accent,
-                fontSize = 9.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
+            CollapseButton(onToggleCollapsed, tint = colors.muted)
         }
 
         if (block.clipboardSnippets.isEmpty()) {
@@ -133,10 +142,10 @@ fun ClipboardSnippetsCard(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("편집에서 계좌·주소·자주 쓰는 문구를 추가하세요", color = colors.muted, fontSize = 11.5.sp)
+                Text("편집에서 계좌·주소·자주 쓰는 문구를 추가하세요", color = colors.muted, fontSize = 13.sp)
             }
         } else {
-            block.clipboardSnippets.chunked(2).forEach { pair ->
+            block.clipboardSnippets.chunked(if (isHalfWidth) 1 else 2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { item ->
                         Column(
@@ -150,7 +159,7 @@ fun ClipboardSnippetsCard(
                                     copyToClipboard(context, item.label, item.value)
                                     onCopyFeedback("'${item.label}' 복사됨")
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Row(
@@ -161,7 +170,7 @@ fun ClipboardSnippetsCard(
                                 Text(
                                     text = item.label,
                                     color = colors.ink,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -171,20 +180,19 @@ fun ClipboardSnippetsCard(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = "복사",
                                     tint = colors.accent,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
                                 text = if (item.masked) maskSnippetValue(item.value) else item.value,
                                 color = colors.muted,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (pair.size == 1 && !isHalfWidth) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -198,6 +206,8 @@ fun ClipboardSnippetsCard(
 @Composable
 fun MarketTickerCard(
     block: DashboardBlock,
+    isHalfWidth: Boolean = false,
+    onToggleCollapsed: () -> Unit = {},
     snapshot: MarketTickerSnapshot,
     modifier: Modifier = Modifier,
     onRefresh: () -> Unit,
@@ -207,6 +217,19 @@ fun MarketTickerCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val symbols = block.marketSymbols.ifEmpty { listOf("USD/KRW", "JPY100/KRW", "EUR/KRW", "BTC/USD") }
+
+    if (block.isCollapsed()) {
+        CollapsedWidgetTile(
+            icon = Icons.Rounded.CurrencyExchange,
+            title = widgetTitle(block),
+            summary = marketSummary(symbols, snapshot),
+            modifier = modifier,
+            dark = true,
+            onExpand = onToggleCollapsed,
+            onLongPress = onLongPress
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -221,33 +244,35 @@ fun MarketTickerCard(
                     onLongPress()
                 }
             )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = block.title.ifBlank { "환율 · 시세" },
+                    text = widgetTitle(block),
                     color = colors.darkCardFg,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = if (snapshot.updatedAtLabel.isNotBlank()) snapshot.updatedAtLabel else "탭하여 새로고침",
-                    color = colors.darkCardFg.copy(alpha = 0.62f),
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace
+                if (snapshot.updatedAtLabel.isNotBlank()) Text(
+                    text = snapshot.updatedAtLabel,
+                    color = colors.darkCardFg.copy(alpha = 0.72f),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(colors.darkCardFg.copy(alpha = 0.10f))
                     .clickable { onRefresh() },
                 contentAlignment = Alignment.Center
             ) {
@@ -255,19 +280,20 @@ fun MarketTickerCard(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "새로고침",
                     tint = colors.accent,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
+            CollapseButton(onToggleCollapsed, tint = colors.darkCardFg.copy(alpha = 0.72f))
         }
 
         if (snapshot.quotes.isEmpty()) {
             Text(
                 text = snapshot.errorText.ifBlank { "시세 불러오는 중..." },
                 color = colors.darkCardFg.copy(alpha = 0.72f),
-                fontSize = 11.5.sp
+                fontSize = 13.sp
             )
         } else {
-            symbols.chunked(2).forEach { pair ->
+            symbols.chunked(if (isHalfWidth) 1 else 2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { sym ->
                         val q = snapshot.quotes[sym]
@@ -281,21 +307,20 @@ fun MarketTickerCard(
                         ) {
                             Text(
                                 text = q?.labelKr ?: sym,
-                                color = colors.darkCardFg.copy(alpha = 0.65f),
-                                fontSize = 10.sp,
+                                color = colors.darkCardFg.copy(alpha = 0.72f),
+                                fontSize = 12.sp,
                                 maxLines = 1
                             )
                             Text(
                                 text = if (q != null) "${q.formattedPrice}${q.unit}" else "--",
                                 color = colors.darkCardFg,
-                                fontSize = 13.5.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
                                 maxLines = 1
                             )
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (pair.size == 1 && !isHalfWidth) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -309,6 +334,7 @@ fun MarketTickerCard(
 @Composable
 fun VoiceMemoCard(
     block: DashboardBlock,
+    onToggleCollapsed: () -> Unit = {},
     hasMicPermission: Boolean,
     modifier: Modifier = Modifier,
     onRequestMicPermission: () -> Unit,
@@ -332,6 +358,69 @@ fun VoiceMemoCard(
 
     val timeFmt = remember { DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.of("Asia/Seoul")) }
 
+    val micButton: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (isRecording) Color(0xFFE03E36) else colors.darkCard)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (isRecording) {
+                        recognizer.stop()
+                        isRecording = false
+                        livePartial = ""
+                    } else {
+                        if (!hasMicPermission) {
+                            onRequestMicPermission()
+                            return@clickable
+                        }
+                        isRecording = true
+                        livePartial = ""
+                        recognizer.startListening(
+                            onPartial = { livePartial = it },
+                            onRms = {},
+                            onFinalResult = { text ->
+                                isRecording = false
+                                livePartial = ""
+                                if (text.isNotBlank()) onAddVoiceMemo(text)
+                            },
+                            onError = {
+                                isRecording = false
+                                livePartial = ""
+                            }
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                contentDescription = if (isRecording) "녹음 중지" else "음성 메모 시작",
+                tint = if (isRecording) Color.White else colors.darkCardFg,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+
+    if (block.isCollapsed()) {
+        CollapsedWidgetTile(
+            icon = Icons.Rounded.GraphicEq,
+            title = widgetTitle(block),
+            summary = when {
+                isRecording -> livePartial.ifBlank { "말씀하세요" }
+                block.voiceMemoEntries.isEmpty() -> "눌러서 말하기"
+                else -> block.voiceMemoEntries.first().text
+            },
+            modifier = modifier,
+            highlighted = isRecording,
+            onExpand = onToggleCollapsed,
+            onLongPress = onLongPress,
+            trailing = micButton
+        )
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -345,8 +434,8 @@ fun VoiceMemoCard(
                     onLongPress()
                 }
             )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -355,68 +444,28 @@ fun VoiceMemoCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = block.title.ifBlank { "음성 즉시 메모" },
+                    text = widgetTitle(block),
                     color = colors.ink,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (isRecording) livePartial.ifBlank { "말씀하세요... (자동 저장)" } else "마이크 탭 → 바로 텍스트 저장",
+                    text = if (isRecording) livePartial.ifBlank { "말씀하세요. 끝나면 저장돼요" } else "마이크를 누르고 말하면 저장돼요",
                     color = if (isRecording) colors.accent else colors.muted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (isRecording) Color(0xFFE03E36) else colors.darkCard)
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (isRecording) {
-                            recognizer.stop()
-                            isRecording = false
-                            livePartial = ""
-                        } else {
-                            if (!hasMicPermission) {
-                                onRequestMicPermission()
-                                return@clickable
-                            }
-                            isRecording = true
-                            livePartial = ""
-                            recognizer.startListening(
-                                onPartial = { livePartial = it },
-                                onRms = {},
-                                onFinalResult = { text ->
-                                    isRecording = false
-                                    livePartial = ""
-                                    if (text.isNotBlank()) onAddVoiceMemo(text)
-                                },
-                                onError = {
-                                    isRecording = false
-                                    livePartial = ""
-                                }
-                            )
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                    contentDescription = if (isRecording) "녹음 중지" else "음성 메모 시작",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            micButton()
+            CollapseButton(onToggleCollapsed, tint = colors.muted)
         }
 
         if (block.voiceMemoEntries.isEmpty()) {
             Text(
                 text = "아직 저장된 음성 메모가 없습니다.",
                 color = colors.muted,
-                fontSize = 11.sp
+                fontSize = 13.sp
             )
         } else {
             block.voiceMemoEntries.take(4).forEach { entry ->
@@ -429,42 +478,41 @@ fun VoiceMemoCard(
                             copyToClipboard(context, "음성 메모", entry.text)
                             onCopyFeedback("음성 메모 복사됨")
                         }
-                        .padding(horizontal = 9.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = entry.text,
                             color = colors.ink,
-                            fontSize = 11.5.sp,
+                            fontSize = 13.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = timeFmt.format(Instant.ofEpochMilli(entry.createdAtMillis)),
                             color = colors.muted,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontSize = 11.5.sp
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.AddTask,
-                        contentDescription = "할일로 추가",
-                        tint = colors.accent,
+                    Box(
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { onPromoteToTodo(entry.text) }
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "삭제",
-                        tint = colors.muted,
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { onPromoteToTodo(entry.text) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.AddTask, "할일로 추가", tint = colors.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Box(
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { onDeleteVoiceMemo(entry.id) }
-                    )
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { onDeleteVoiceMemo(entry.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, "삭제", tint = colors.muted, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }

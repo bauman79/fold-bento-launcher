@@ -49,10 +49,13 @@ internal fun balanceBentoColumns(
 
     var rest = total(tall) - total(short)
     if (rest in 1..snap) {
-        // Prefer hiding a few scrollable pixels over adding empty space.
-        cut(tall, tallSpecs, rest)
+        // On a full screen, prefer hiding a few scrollable pixels over adding empty space.
+        // With room to spare nothing is hidden.
+        if (viewport <= 0 || total(tall) >= viewport) cut(tall, tallSpecs, rest)
         rest = total(tall) - total(short)
-        if (rest > 0) short[shortSpecs.indices.maxBy { shortSpecs[it].grow }] += rest
+        val widest = shortSpecs.indices.maxBy { shortSpecs[it].grow }
+        // A column of folded tiles cannot grow; leave it short instead of stretching a tile.
+        if (rest > 0 && shortSpecs[widest].grow > 0) short[widest] += rest
     }
     return l to r
 }

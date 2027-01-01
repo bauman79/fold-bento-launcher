@@ -2013,11 +2013,10 @@ internal fun ProjectTrackerCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                 Text(
-                    text = block.subtitle.ifBlank { "PROJECT" },
+                    text = block.subtitle.takeUnless { it.isBlank() || it == "PROJECT" } ?: "프로젝트",
                     color = subFg,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(

@@ -427,6 +427,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         updateState { it.copy(themePreset = preset) }
     }
 
+    fun setSimpleMode(settings: com.personal.foldbento.model.SimpleModeSettings) {
+        val wasOn = _state.value.simpleMode.enabled
+        updateState { it.copy(simpleMode = settings) }
+        if (settings.enabled && !wasOn) refreshAllWeatherBlocks()
+    }
+
+    /** Weather shown in simple mode: the place of the first weather widget, else here, else Seoul. */
+    fun simpleWeatherKey(): String {
+        val block = _state.value.blocks.firstOrNull { it.type == BlockType.WEATHER_CARD }
+        val here = WeatherRepository.CURRENT_LOCATION_KEY
+        return when {
+            block != null && !block.weatherUseCurrentLocation -> block.weatherCity.ifBlank { "서울" }
+            weatherRepo.hasLocationPermission(getApplication()) -> here
+            else -> "서울"
+        }
+    }
+
     fun setDarkMode(option: DarkModeOption) {
         updateState { it.copy(darkMode = option) }
     }
@@ -640,6 +657,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .map { it.weatherCity.ifBlank { "서울" } }
             .distinct()
         cities.forEach { refreshWeatherForCity(it) }
+        if (_state.value.simpleMode.enabled) {
+            val key = simpleWeatherKey()
+            if (key == WeatherRepository.CURRENT_LOCATION_KEY) {
+                if (weatherBlocks.none { it.weatherUseCurrentLocation }) refreshCurrentLocationWeather()
+            } else if (key !in cities) {
+                refreshWeatherForCity(key)
+            }
+        }
     }
 
     private fun refreshAllRandomGalleryBlocks() {
@@ -1116,6 +1141,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setDockSwipeMode(enabled: Boolean) {
         updateState { it.copy(dockSwipeMode = enabled) }
+    }
+
+    fun toggleBlockCollapsed(blockId: String) {
+        updateBlock(blockId) { it.copy(collapsed = !it.collapsed) }
     }
 
     fun toggleBlockWidthSpan(blockId: String) {

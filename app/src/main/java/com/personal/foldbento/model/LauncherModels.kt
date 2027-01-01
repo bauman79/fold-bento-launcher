@@ -329,15 +329,29 @@ data class DashboardBlock(
     // MARKET_TICKER
     val marketSymbols: List<String> = listOf("USD/KRW", "JPY100/KRW", "EUR/KRW", "BTC/USD"),
     // VOICE_MEMO_CARD
-    val voiceMemoEntries: List<VoiceMemoEntry> = emptyList()
+    val voiceMemoEntries: List<VoiceMemoEntry> = emptyList(),
+    /** Folded to a small half-width tile; see [isCollapsed]. */
+    val collapsed: Boolean = false
 ) {
+    /** Only widgets that are opened when needed can be folded. */
+    fun isCollapsed(): Boolean = collapsed && type.canCollapse
+
     /** 4-unit Bento width: 0 = 1/4 (1 unit), 1 = 1/2 (2 units), 2 = Full (4 units). */
-    fun gridUnits(): Int = when (widthSpan) {
-        0 -> 1
-        1 -> 2
+    fun gridUnits(): Int = when {
+        isCollapsed() -> 2
+        widthSpan == 0 -> 1
+        widthSpan == 1 -> 2
         else -> 4
     }
 }
+
+/** Widgets that fold to a tile. Cards meant to be read at a glance (clock, weather, photos) do not. */
+val BlockType.canCollapse: Boolean
+    get() = when (this) {
+        BlockType.CLIPBOARD_SNIPPETS, BlockType.MEMO_CARD, BlockType.VOICE_MEMO_CARD,
+        BlockType.MARKET_TICKER, BlockType.TODO_CARD -> true
+        else -> false
+    }
 
 @Serializable
 data class ClipboardSnippetItem(
@@ -392,8 +406,25 @@ enum class CompanionOutfit(val label: String) {
     TECH_SPORT("스포티 룩")
 }
 
+/** Fixed home screens without free widget placement. */
+@Serializable
+enum class SimpleStyle(val label: String, val hint: String) {
+    DAY("하루", "오늘 일정 중심"),
+    PIECE("조각", "날씨와 음악 조각"),
+    SAY("한마디", "오늘을 한 문장으로")
+}
+
+@Serializable
+data class SimpleModeSettings(
+    val enabled: Boolean = false,
+    val style: SimpleStyle = SimpleStyle.DAY,
+    /** Second colour set of the same screen. */
+    val alt: Boolean = false
+)
+
 @Serializable
 data class LauncherState(
+    val simpleMode: SimpleModeSettings = SimpleModeSettings(),
     val version: Int = 3,
     val styleMode: StyleMode = StyleMode.MATRIX,
     val matrixBackground: MatrixBackground = MatrixBackground.CARBON,

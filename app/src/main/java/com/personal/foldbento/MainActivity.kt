@@ -116,6 +116,7 @@ import com.personal.foldbento.model.DashboardBlock
 import com.personal.foldbento.model.FoldMode
 import com.personal.foldbento.model.StyleMode
 import com.personal.foldbento.theme.FoldBentoTheme
+import com.personal.foldbento.simple.SimpleModeHost
 import com.personal.foldbento.theme.LocalBentoColors
 import com.personal.foldbento.theme.MatrixBackgroundOverlay
 import com.personal.foldbento.ui.BentoRowSpec
@@ -254,6 +255,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val isHomeResumed = mutableStateOf(true)
+    /** Counts presses of the home button; simple mode closes its drawer and pages on each one. */
+    private val homePresses = androidx.compose.runtime.mutableIntStateOf(0)
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -409,6 +412,7 @@ class MainActivity : ComponentActivity() {
                         pickLocalModelLauncher.launch(arrayOf("*/*"))
                     },
                     isHomeResumed = isHomeResumed.value,
+                    homePresses = homePresses.intValue,
                     onOpenHomeSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
                     }
@@ -428,6 +432,11 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshAllWeatherBlocks()
         viewModel.refreshMarketTicker()
         viewModel.applyAutoTimeRoutineIfNeeded()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses.intValue++
     }
 
     override fun onResume() {
@@ -503,6 +512,9 @@ class MainActivity : ComponentActivity() {
 }
 
 internal sealed class PackedRow {
+    /** A folded tile without a neighbour spans the row, so no hole is left beside it. */
+    fun isLoneTile(): Boolean = this is Multi && items.size == 1 && items[0].isCollapsed()
+
     data class Full(val block: DashboardBlock) : PackedRow()
     data class Multi(val items: List<DashboardBlock>) : PackedRow()
 
@@ -564,6 +576,7 @@ internal fun computeDockMagnification(pointerIndexFloat: Float?, itemIndex: Int)
 
 /** Smallest height (dp) a card that scrolls inside may be cut to, or null if it cannot scroll. */
 private fun DashboardBlock.scrollFloorDp(): Int? = when {
+    isCollapsed() -> null
     type == BlockType.CALENDAR_CARD &&
         calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE -> 360
     type == BlockType.TODO_CARD -> 260
@@ -572,7 +585,7 @@ private fun DashboardBlock.scrollFloorDp(): Int? = when {
 }
 
 /** How many dp a card can gain before it looks empty. */
-private fun DashboardBlock.growLimitDp(): Int = when (type) {
+private fun DashboardBlock.growLimitDp(): Int = if (isCollapsed()) 0 else when (type) {
     BlockType.PHOTO_GALLERY -> 260
     BlockType.CALENDAR_CARD -> if (
         calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE ||
@@ -732,6 +745,7 @@ private fun LauncherRootScreen(
     onImportBackup: () -> Unit,
     onPickLocalModelFile: () -> Unit = {},
     isHomeResumed: Boolean = true,
+    homePresses: Int = 0,
     onOpenHomeSettings: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -805,6 +819,31 @@ private fun LauncherRootScreen(
             viewModel.stopVoiceConversation("apps_drawer")
         }
     }
+
+    val simple = state.simpleMode
+    var pickingSimple by remember { mutableStateOf(false) }
+    if (simple.enabled || pickingSimple) {
+        SimpleModeHost(
+            viewModel = viewModel,
+            foldMode = foldMode,
+            state = state,
+            installedApps = installedApps,
+            upcomingEvents = upcomingCalendarEvents,
+            hasCalendarPermission = hasCalendarPermission,
+            weatherMap = weatherMap,
+            voiceUi = voiceUi,
+            activeTurn = moriActiveTurn,
+            isMicCapturing = isAudioRecordCapturing,
+            camera = moriCamera,
+            updateUi = updateUi,
+            homeActive = isHomeResumed && !showSettingsSheet && !showVoiceSettingsSheet,
+            homePresses = homePresses,
+            onRequestCalendarPermission = onRequestCalendarPermission,
+            onPullDown = { expandNotificationShade(context) },
+            onOpenVoiceSettings = { showVoiceSettingsSheet = true },
+            onPickerClosed = { pickingSimple = false }
+        )
+    } else {
 
     BackHandler(enabled = editMode || pagerState.currentPage != 0) {
         if (editMode) {
@@ -1061,6 +1100,7 @@ private fun LauncherRootScreen(
                                             viewModel.setStyleMode(next)
                                         },
                                         onToggleWidthSpan = { viewModel.toggleBlockWidthSpan(blk.id) },
+                                        onToggleCollapsed = { viewModel.toggleBlockCollapsed(blk.id) },
                                         onMoveUp = { viewModel.moveBlock(blk.id, -1) },
                                         onMoveDown = { viewModel.moveBlock(blk.id, 1) },
                                         onSwapColumn = { viewModel.swapBlockColumn(blk.id) },
@@ -1154,7 +1194,7 @@ private fun LauncherRootScreen(
                                                     renderBlock(item, true, multiItem || fillAssignedHeight, baseIdx + idx)
                                                 }
                                             }
-                                            if (usedUnits < 4) {
+                                            if (usedUnits < 4 && !row.isLoneTile()) {
                                                 Spacer(Modifier.weight((4 - usedUnits).toFloat()))
                                             }
                                         }
@@ -1926,6 +1966,8 @@ private fun LauncherRootScreen(
         }
     }
 
+    } // normal home
+
     openedFolderId?.let { folderId ->
         val folder = state.blocks.firstOrNull { it.id == folderId }
         if (folder != null) {
@@ -2103,6 +2145,11 @@ private fun LauncherRootScreen(
             onExportBackup = onExportBackup,
             onImportBackup = onImportBackup,
             onOpenHomeSettings = onOpenHomeSettings,
+            onOpenSimpleMode = {
+                showSettingsSheet = false
+                viewModel.toggleEditMode(false)
+                pickingSimple = true
+            },
             dockSwipeMode = state.dockSwipeMode,
             onToggleDockSwipeMode = { viewModel.setDockSwipeMode(it) },
             appUpdateUi = updateUi,

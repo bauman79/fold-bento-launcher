@@ -99,7 +99,11 @@ public final class MoriActor {
         p[15]+=g[CHEEK]+face[MoriEmotion.CHEEK];
         // A pursed or closed mouth cannot smile widely without tearing the corners.
         p[19]+=(g[SMILE]+face[MoriEmotion.SMILE])*mouth*(1-.6f*max(p[18],p[21]));
-        if(!speaking){p[16]+=g[GAP];p[25]+=g[JAW];}
+        if(!speaking){
+            p[16]+=g[GAP];p[25]+=g[JAW];
+            // A rounded yawn: lips draw in and cover the teeth.
+            p[18]=max(p[18],g[PURSE]);p[17]-=3.2f*g[PURSE];p[22]*=1-min(1,1.5f*g[PURSE]);
+        }
         boolean laughing=!speaking&&!reduce&&p[16]<.5f&&(gesture==GIGGLE||held&&now==MoriEmotion.LAUGH&&power>.35f);
         laugh=damp(laugh,laughing?1:0,dt,laughing?.085:speaking?.030:.14);
         if(laugh<.01f&&!laughing)laugh=0;

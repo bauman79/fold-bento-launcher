@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 46`, `versionName = "4.2.0"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 47`, `versionName = "4.3.0"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -37,6 +37,7 @@ fold-bento-launcher/
 │       │       │   ├── companion/               # 로봇/고양이 컴패니언 엔진 및 물리/렌더링
 │       │       │   ├── data/                    # 앱 저장소, 날씨, 환율, 인앱 업데이터, 한글 검색
 │       │       │   ├── model/                   # LauncherState, DashboardBlock, BlockType 등 모델
+│       │       │   ├── simple/                  # 심플모드(하루·조각·한마디) 화면, 일정 문장, 앱서랍
 │       │       │   ├── theme/                   # Bauman/Matrix 테마 및 컬러 시스템
 │       │       │   ├── ui/                      # 위젯 UI, 앱 서랍, 설정 시트, ViewModel
 │       │       │   ├── voice/                   # Gemini Live/OpenAI Realtime/로컬 AI, TTS, 메모리, 모리 카드
@@ -47,7 +48,7 @@ fold-bento-launcher/
 │       │           ├── MoriMotion.java          # 26채널 포즈/표정/입모양 계산
 │       │           ├── MoriTurn.java            # PCM16 에너지·대역 기반 립싱크 큐
 │       │           └── MoriTapGate.java         # 더블탭 판정 가드
-│       └── test/java/com/personal/foldbento/    # JUnit 단위 테스트 (17개 파일, 92개 테스트)
+│       └── test/java/com/personal/foldbento/    # JUnit 단위 테스트 (130개 테스트)
 ├── checks/
 │   ├── MotionChecks.java                # 모리 B4 JVM 계약 검사 원본 (PASS 25)
 │   ├── Run.txt                          # 원본 패키지 제작 시 실행 기록 (Java + Mesa GL)
@@ -95,11 +96,11 @@ fold-bento-launcher/
 
 ## 4. 테스트 및 빌드 명령
 
-### 4-1. JUnit 단위 테스트 (120개 기준)
+### 4-1. JUnit 단위 테스트 (130개 기준)
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
 ```
-(`v4.2.0` 기준 `120 tests completed, 0 failed`)
+(`v4.3.0` 기준 `130 tests completed, 0 failed`)
 
 ### 4-2. 모리 B4 `MotionChecks.java` JVM 계약 검사 (PASS 25 기준)
 필요 파일:
@@ -124,7 +125,7 @@ javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d "$OUT"
   app/src/main/java/dev/mori/b4/MoriGesture.java \
   checks/MotionChecks.java checks/AvatarChecks.java
 java -cp "$OUT" dev.mori.b4.MotionChecks app/src/main/assets/mori_b4/motion.f32 "$OUT/poses.json"
-java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 17
+java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 18
 ```
 (이 VM에서는 `$ANDROID_HOME` 대신 `/opt/android-sdk` 경로 사용)
 

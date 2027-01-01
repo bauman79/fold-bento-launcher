@@ -12,10 +12,10 @@ public enum MoriGesture {
     LEAN_IN(1.6f), LEAN_BACK(1.5f), LOOK_AWAY_THINK(1.6f), EYE_ROLL_PLAYFUL(1.2f),
     WINK(.55f), BIG_EYES(1.1f), SIGH(1.6f), GIGGLE(1.3f),
     /** Idle-only behaviour, never requested by the AI. */
-    LOOK_AROUND(3.2f), YAWN(2.6f), STRETCH(2.2f), GLANCE_SMILE(2.4f);
+    LOOK_AROUND(3.2f), YAWN(3.8f), STRETCH(2.2f), GLANCE_SMILE(2.4f);
 
     static final int YAW=0,PITCH=1,TILT=2,X=3,Y=4,BODY=5,LIFT=6,BREATH=7,GAZE_X=8,GAZE_Y=9,
-        RAISE=10,BROW=11,WIDE=12,SMILE=13,CHEEK=14,BLINK=15,WINKED=16,GAP=17,JAW=18,COUNT=19;
+        RAISE=10,BROW=11,WIDE=12,SMILE=13,CHEEK=14,BLINK=15,WINKED=16,GAP=17,JAW=18,PURSE=19,COUNT=20;
     final float seconds;
     MoriGesture(float seconds){this.seconds=seconds;}
     public boolean isIdleOnly(){return ordinal()>=LOOK_AROUND.ordinal();}
@@ -49,7 +49,14 @@ public enum MoriGesture {
             case GIGGLE: e=hump(t,.15f,.65f)*k;out[LIFT]+=4.5f*(float)abs(sin(PI*5*t))*e;out[PITCH]+=.022f*wave(t,4)*e;
                 break;
             case LOOK_AROUND: e=hump(t,.15f,.85f)*k;out[YAW]+=.100f*wave(t,1)*e;out[GAZE_X]+=6f*wave(t+.03f,1)*e;break;
-            case YAWN: e=hump(t,.42f,.66f)*k;out[GAP]+=17f*e;out[JAW]+=8f*e;out[BLINK]+=.92f*e;out[PITCH]-=.040f*e;out[RAISE]+=.30f*e;break;
+            case YAWN: {
+                // A small, held-back yawn: a slow breath in through a narrow round mouth, eyes shut only at the top.
+                // The lids move as fast as a blink: resting half closed shows the white under the iris.
+                float in=hump(t,.46f,.60f)*k,top=hump(max(0f,min(1f,(t-.27f)/.44f)),.15f,.83f)*k;
+                out[GAP]+=10.5f*in;out[JAW]+=5.5f*in;out[PURSE]+=.52f*in;
+                out[BLINK]+=.92f*top;out[PITCH]-=.026f*in;out[BREATH]+=1.1f*in;out[LIFT]+=5f*in;
+                out[RAISE]+=.16f*in;out[BROW]+=.16f*top;break;
+            }
             case STRETCH: e=hump(t,.4f,.62f)*k;out[LIFT]+=13f*e;out[PITCH]-=.050f*e;out[TILT]+=.05f*wave(t,1)*e;out[BLINK]+=.6f*e;break;
             case GLANCE_SMILE: {
                 float away=hump(min(.999f,t/.5f),.35f,.7f)*(t<.5f?1:0)*k,back=t>.5f?hump((t-.5f)*2,.3f,.6f)*k:0;

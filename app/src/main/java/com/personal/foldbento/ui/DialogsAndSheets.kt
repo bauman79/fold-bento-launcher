@@ -107,6 +107,7 @@ import com.personal.foldbento.data.KoreaCities
 import com.personal.foldbento.data.KoreanSearchUtil
 import com.personal.foldbento.model.AppBoxStyle
 import com.personal.foldbento.model.BlockType
+import com.personal.foldbento.model.canCollapse
 import com.personal.foldbento.model.CalendarDisplayStyle
 import com.personal.foldbento.model.CalendarSource
 import com.personal.foldbento.model.CalendarThemeMode
@@ -982,6 +983,23 @@ fun BlockEditorBottomSheet(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, null, tint = colors.ink, modifier = Modifier.size(13.dp))
                         Text("복제", color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (block.type.canCollapse) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (block.collapsed) colors.darkCard else colors.surface)
+                            .border(1.dp, if (block.collapsed) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                            .clickable { onUpdateBlock(block.copy(collapsed = !block.collapsed)) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            if (block.collapsed) "접어 두는 중 · 눌러서 펼치기" else "작게 접어 두기",
+                            color = if (block.collapsed) colors.darkCardFg else colors.ink,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
                 // Individual widget collision exclusion for transparent/frameless widgets (Spec Section 4)
@@ -2888,6 +2906,7 @@ fun SettingsBottomSheet(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenHomeSettings: () -> Unit,
+    onOpenSimpleMode: () -> Unit = {},
     dockSwipeMode: Boolean = false,
     onToggleDockSwipeMode: (Boolean) -> Unit = {},
     monochromeAppIcons: Boolean = false,
@@ -2986,6 +3005,26 @@ fun SettingsBottomSheet(
             ) {
                 when (activeCategory) {
                     SettingsCategoryTab.DESIGN -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.darkCard)
+                                .clickable(onClick = onOpenSimpleMode)
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("심플모드", color = colors.darkCardFg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "하루 · 조각 · 한마디 중에서 고르는 정해진 홈 화면",
+                                    color = colors.darkCardFg.copy(alpha = 0.72f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Text("고르기", color = colors.darkCardFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+
                         // Style Mode + Dark Mode
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("스타일 · 밝기", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

@@ -10,6 +10,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -345,16 +348,21 @@ fun MatrixBackgroundOverlay(modifier: Modifier = Modifier) {
     }
 }
 
+/** Icon colour a full-screen page asks for when its edges differ from the theme background. */
+data class SystemBarIcons(val darkStatus: Boolean, val darkNavigation: Boolean)
+
+val LocalSystemBarIcons = staticCompositionLocalOf<MutableState<SystemBarIcons?>> { mutableStateOf(null) }
+
 /** Dark icons on a light background, light icons on a dark one. */
-private fun applySystemBarIcons(view: View, darkIcons: Boolean) {
+private fun applySystemBarIcons(view: View, icons: SystemBarIcons) {
     val window = (view.context as? Activity)?.window ?: return
     val controller = WindowCompat.getInsetsController(window, view)
     // Setting an unchanged value is ignored, even if the system no longer shows it. Flipping it
     // first forces a resend; both calls land in the same frame, so nothing flickers.
-    controller.isAppearanceLightStatusBars = !darkIcons
-    controller.isAppearanceLightStatusBars = darkIcons
-    controller.isAppearanceLightNavigationBars = !darkIcons
-    controller.isAppearanceLightNavigationBars = darkIcons
+    controller.isAppearanceLightStatusBars = !icons.darkStatus
+    controller.isAppearanceLightStatusBars = icons.darkStatus
+    controller.isAppearanceLightNavigationBars = !icons.darkNavigation
+    controller.isAppearanceLightNavigationBars = icons.darkNavigation
 }
 
 @Composable
@@ -394,17 +402,19 @@ fun FoldBentoTheme(
     }
 
     val view = LocalView.current
+    val pageIcons = remember { mutableStateOf<SystemBarIcons?>(null) }
+    val barIcons = pageIcons.value ?: SystemBarIcons(!useDark, !useDark)
     if (!view.isInEditMode) {
-        SideEffect { applySystemBarIcons(view, darkIcons = !useDark) }
+        SideEffect { applySystemBarIcons(view, barIcons) }
         // The system can drop the icon colour while the launcher is in the background; nothing
         // recomposes on the way back, so set it again whenever the launcher returns to the front.
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        DisposableEffect(view, lifecycle, useDark) {
+        DisposableEffect(view, lifecycle, barIcons) {
             val onResume = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) applySystemBarIcons(view, darkIcons = !useDark)
+                if (event == Lifecycle.Event.ON_RESUME) applySystemBarIcons(view, barIcons)
             }
             val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-                if (focused) applySystemBarIcons(view, darkIcons = !useDark)
+                if (focused) applySystemBarIcons(view, barIcons)
             }
             val observer = view.viewTreeObserver
             lifecycle.addObserver(onResume)
@@ -440,7 +450,7 @@ fun FoldBentoTheme(
         )
     }
 
-    CompositionLocalProvider(LocalBentoColors provides colors) {
+    CompositionLocalProvider(LocalBentoColors provides colors, LocalSystemBarIcons provides pageIcons) {
         MaterialTheme(
             colorScheme = m3Scheme,
             content = content

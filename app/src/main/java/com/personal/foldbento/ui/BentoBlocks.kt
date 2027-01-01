@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
@@ -189,6 +191,7 @@ fun BentoBlockContainer(
     onSelectDarkMode: (DarkModeOption) -> Unit,
     onToggleStyleMode: () -> Unit,
     onToggleWidthSpan: () -> Unit,
+    onToggleCollapsed: () -> Unit = {},
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onSwapColumn: () -> Unit,
@@ -423,7 +426,14 @@ fun BentoBlockContainer(
                 onAddWidgetShortcut = onAddSystemWidgetQuick,
                 onLongPress = onLongPressEnterEdit
             )
-            BlockType.TODO_CARD -> TodoBentoCard(
+            BlockType.TODO_CARD -> if (block.isCollapsed()) CollapsedWidgetTile(
+                icon = Icons.Rounded.Checklist,
+                title = widgetTitle(block),
+                summary = todoSummary(todos, block.todoListId, block.todoSource),
+                modifier = cardFill,
+                onExpand = onToggleCollapsed,
+                onLongPress = onLongPressEnterEdit
+            ) else TodoBentoCard(
                 block = block,
                 todos = todos,
                 appsByPackage = appsByPackage,
@@ -436,11 +446,20 @@ fun BentoBlockContainer(
                 onLaunchExternal = onLaunchPackage,
                 onConfigure = onEditBlock,
                 onAddWidgetShortcut = onAddSystemWidgetQuick,
+                onCollapse = onToggleCollapsed,
                 onLongPress = onLongPressEnterEdit
             )
-            BlockType.MEMO_CARD -> MemoBentoCard(
+            BlockType.MEMO_CARD -> if (block.isCollapsed()) CollapsedWidgetTile(
+                icon = Icons.Rounded.EditNote,
+                title = widgetTitle(block),
+                summary = memoSummary(block.memoText),
+                modifier = cardFill,
+                onExpand = onToggleCollapsed,
+                onLongPress = onLongPressEnterEdit
+            ) else MemoBentoCard(
                 block = block,
                 modifier = cardFill,
+                onCollapse = onToggleCollapsed,
                 onEdit = onEditBlock,
                 onLongPress = onLongPressEnterEdit
             )
@@ -550,6 +569,8 @@ fun BentoBlockContainer(
             )
             BlockType.CLIPBOARD_SNIPPETS -> ClipboardSnippetsCard(
                 block = block,
+                isHalfWidth = isHalfWidth,
+                onToggleCollapsed = onToggleCollapsed,
                 modifier = cardFill,
                 onCopyFeedback = onCopyFeedback,
                 onConfigure = onEditBlock,
@@ -557,6 +578,8 @@ fun BentoBlockContainer(
             )
             BlockType.MARKET_TICKER -> MarketTickerCard(
                 block = block,
+                isHalfWidth = isHalfWidth,
+                onToggleCollapsed = onToggleCollapsed,
                 snapshot = marketTickerSnapshot,
                 modifier = cardFill,
                 onRefresh = onRefreshMarketTicker,
@@ -564,6 +587,7 @@ fun BentoBlockContainer(
             )
             BlockType.VOICE_MEMO_CARD -> VoiceMemoCard(
                 block = block,
+                onToggleCollapsed = onToggleCollapsed,
                 hasMicPermission = hasMicPermission,
                 modifier = cardFill,
                 onRequestMicPermission = onRequestMicPermission,
@@ -2377,6 +2401,7 @@ private fun MemoBentoCard(
     block: DashboardBlock,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
+    onCollapse: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -2396,31 +2421,36 @@ private fun MemoBentoCard(
                     onLongPress()
                 }
             )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 if (colors.isMatrix) MatrixSignalDot()
                 Text(
-                    text = block.title.ifBlank { "QUICK MEMO" },
-                    color = colors.muted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
+                    text = widgetTitle(block),
+                    color = colors.ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Icon(Icons.Rounded.Edit, null, tint = colors.muted, modifier = Modifier.size(13.dp))
+            CollapseButton(onCollapse, tint = colors.muted)
         }
         Text(
             text = block.memoText.ifBlank { "탭해서 빠른 메모를 입력하세요..." },
             color = if (block.memoText.isBlank()) colors.muted else colors.ink,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
             maxLines = 5,
             overflow = TextOverflow.Ellipsis
         )
@@ -2471,9 +2501,9 @@ private fun DdayBentoCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "COUNTDOWN",
-                color = colors.darkCardFg.copy(alpha = 0.65f),
-                fontSize = 10.sp,
+                text = "남은 날",
+                color = colors.darkCardFg.copy(alpha = 0.72f),
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace
             )
@@ -3908,6 +3938,7 @@ private fun TodoBentoCard(
     onLaunchExternal: (String) -> Unit,
     onConfigure: () -> Unit,
     onAddWidgetShortcut: () -> Unit,
+    onCollapse: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val colors = LocalBentoColors.current
@@ -3963,7 +3994,7 @@ private fun TodoBentoCard(
                     onLongPress()
                 }
             )
-            .padding(16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3971,11 +4002,10 @@ private fun TodoBentoCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = block.title.ifBlank { if (colors.isMatrix) "TASKS // TODO" else "오늘의 할 일" },
+                text = widgetTitle(block),
                 color = colors.ink,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -3993,13 +4023,14 @@ private fun TodoBentoCard(
                 Text(
                     text = if (block.todoSource == TodoSource.EXTERNAL) "외부 앱 연결" else "내장 할일",
                     color = colors.ink,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
+            CollapseButton(onCollapse, tint = colors.muted)
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
 
         if (block.todoSource == TodoSource.EXTERNAL) {
             val linkedApp = appsByPackage[block.externalTodoPackage]
@@ -4050,7 +4081,8 @@ private fun TodoBentoCard(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                 color = colors.accent,
-                trackColor = colors.surfaceAlt
+                trackColor = colors.surfaceAlt,
+                drawStopIndicator = {}
             )
             Spacer(Modifier.height(12.dp))
 
@@ -4161,7 +4193,7 @@ private fun TodoBentoCard(
                                     color = if (isEditing) colors.accent else Color.Transparent,
                                     shape = RoundedCornerShape(14.dp)
                                 )
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val checkShape = if (colors.isMatrix) RoundedCornerShape(6.dp) else CircleShape
@@ -4169,7 +4201,7 @@ private fun TodoBentoCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onToggleTodo(item.id) }
-                                    .padding(4.dp),
+                                    .padding(7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
@@ -4259,9 +4291,9 @@ private fun TodoBentoCard(
                                         if (editingTodoId == item.id) editingTodoId = null
                                         onDeleteTodo(item.id)
                                     },
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(38.dp)
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, "삭제", tint = colors.muted, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.DeleteOutline, "삭제", tint = colors.muted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
