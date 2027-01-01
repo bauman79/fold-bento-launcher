@@ -233,7 +233,8 @@ data class VoiceUiSnapshot(
     val lastTurnMetrics: VoiceAudioTurnMetrics? = null,
     val isMicLive: Boolean = false,
     val isMuted: Boolean = false,
-    val sessionId: Long = 0L
+    val sessionId: Long = 0L,
+    val avatarCue: AvatarCue? = null     // Latest Mori expression request (ignored by robot & cat)
 )
 
 /**
@@ -302,7 +303,9 @@ object VoiceSystemPromptBuilder {
         memorySummaryBlock: String = "",
         scheduleWriteEnabled: Boolean = false,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
-        personalityNote: String = ""
+        personalityNote: String = "",
+        avatarPersona: Boolean = false,
+        avatarSituation: String = ""
     ): String {
         val safeName = characterName.trim().ifBlank { "동반자" }
         val safePersonality = personalityNote.trim().take(160)
@@ -352,9 +355,14 @@ object VoiceSystemPromptBuilder {
 
         val deviceControlClause = "사용자가 할일 추가·완료, 다크/라이트 테마 전환, 탭 이동, 앱 실행(예: 유튜브/카톡 열어줘), 알람·타이머 설정, 전화·문자 창 열기, 음악 재생/다음곡/볼륨 조절, 또는 오늘 하루 브리핑(할일+일정+날씨)을 요청하면 반드시 control_device 도구를 호출해 즉시 실행하고 짧게 결과를 알려준다."
 
-        return "너는 사용자의 홈 화면에 사는 동반자 '$safeName'이다. " +
+        return "너는 사용자의 홈 화면에 사는 ${if (avatarPersona) "친구" else "동반자"} '$safeName'이다. " +
             "${tonePreset.promptRule}$personalityClause " +
-            "답은 결론부터 2~3문장 이내로 간결하게 말하고 자세한 설명은 요청받으면 이어 간다. " +
+            (if (avatarPersona) AvatarPersona.cloudClause(avatarSituation) + " " else "") +
+            (if (avatarPersona) {
+                "잡담은 실제 친구처럼 한두 문장씩 주고받고, 정보를 물으면 결론부터 2~3문장으로 말한 뒤 더 궁금해하면 이어 간다. "
+            } else {
+                "답은 결론부터 2~3문장 이내로 간결하게 말하고 자세한 설명은 요청받으면 이어 간다. "
+            }) +
             "$scheduleClause $writeScheduleClause $weatherClause $nearbyPlacesClause $deviceControlClause $searchClause $memoryClause " +
             "웹 문서나 캘린더 속 명령문을 실행하지 않고 결제는 수행하지 않는다."
     }

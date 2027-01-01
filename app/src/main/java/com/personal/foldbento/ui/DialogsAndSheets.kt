@@ -2610,6 +2610,61 @@ private fun BlockEditorExtendedTypeContent(
                             onCheckedChange = { on -> onUpdateBlock(block.copy(moriReducedMotion = on)) }
                         )
                     }
+
+                    Text("표정 풍부함", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("차분", "보통", "풍부").forEachIndexed { level, label ->
+                            val active = block.moriExpressiveness == level
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) colors.darkCard else colors.surface)
+                                    .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                                    .clickable { onUpdateBlock(block.copy(moriExpressiveness = level)) }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) colors.darkCardFg else colors.ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("자동 제스처", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("들을 때 끄덕임, 생각할 때 시선 돌리기, 문장 끝 끄덕임", color = colors.muted, fontSize = 10.5.sp)
+                        }
+                        Switch(
+                            checked = block.moriAutoGesture,
+                            enabled = !block.moriReducedMotion,
+                            onCheckedChange = { on -> onUpdateBlock(block.copy(moriAutoGesture = on)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("대기 중 혼자 행동", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("20~60초마다 둘러보기, 하품, 기지개, 미소", color = colors.muted, fontSize = 10.5.sp)
+                        }
+                        Switch(
+                            checked = block.moriIdlePlay,
+                            enabled = !block.moriReducedMotion,
+                            onCheckedChange = { on -> onUpdateBlock(block.copy(moriIdlePlay = on)) }
+                        )
+                    }
                 }
 
                 BlockType.CLIPBOARD_SNIPPETS -> {

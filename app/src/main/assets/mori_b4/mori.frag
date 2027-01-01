@@ -149,7 +149,8 @@ vec3 gaze(float x,float y,P p){
  float h=roll-1.7;
  float up=h-17.2*arch;
  float low=h+16.7*arch+2.*w*mSign;
- float blink=min1(p.blink*(R?1.:.997));
+ // 2..3 is a one-eye wink carried on the same channel; 0..1 is the ordinary blink.
+ float blink=p.blink>1.5?(R?min1(p.blink-2.):0.):min1(p.blink*(R?1.:.997));
  float brows=p.raise+(R?p.browDelta:-p.browDelta);
  float reduceLid= (.08*p.cheek-.045*p.wide-.008*brows)*arch;
  float adj=arch*(3.10*p.cheek+2.9*p.smile-2.5*p.wide);

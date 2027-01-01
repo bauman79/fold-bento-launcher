@@ -50,6 +50,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     private final MoriTapGate tap;
     private final GestureDetector detector;
     private final AtomicReference<MoriTurn> current=new AtomicReference<>();
+    private final MoriActor actor=new MoriActor();
     private Actions actions;
     private boolean active,edit,disposed,attached,failed,loadingPoster,mic;
     private Bitmap still;
@@ -125,6 +126,19 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         sync();
     }
     public void setReducedMotion(boolean value){reduced=value;}
+    /** Expression settings: richness .55 calm, 1 normal, 1.35 rich. */
+    public void setExpression(float richness,boolean autoGesture,boolean idlePlay){
+        actor.setRichness(richness);actor.setAutoGesture(autoGesture);actor.setIdlePlay(idlePlay);
+    }
+    /** One emotion and/or gesture for the current moment. Returns to the base face by itself. */
+    public void express(MoriEmotion emotion,MoriGesture gesture,float intensity){
+        if(!disposed&&active)actor.express(emotion,gesture,intensity);
+    }
+    /** Live level 0..1 while the microphone is really open; used for nods only. */
+    public void setMicLevel(float level){actor.setMicLevel(level);}
+    private static boolean nightNow(){
+        int h=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);return h>=23||h<6;
+    }
     public void setMouthStrength(float value){strength=value;}
     public void setSyncOffsetMs(int ms){
         syncOffsetMs=ms;
@@ -220,6 +234,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         private MoriMotion motion;
         private volatile ScheduledFuture<?> pending;
         private boolean sent;
+        private long nightCheck=Long.MIN_VALUE;
         Worker(SurfaceTexture st){surfaceTexture=st;}
         void start(){pending=GPU.schedule(this,0,TimeUnit.MILLISECONDS);}
         void stop(){
@@ -229,9 +244,10 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         public void run(){
             if(done.get())return;
             try{
-                if(gl==null){gl=new MoriGl(files);motion=gl.init(surfaceTexture);}
+                if(gl==null){gl=new MoriGl(files);motion=gl.init(surfaceTexture,actor);}
                 if(done.get())return;
                 Mode status=mode;long ns=System.nanoTime();
+                if(ns>=nightCheck){nightCheck=ns+60000000000L;actor.setNight(nightNow());}
                 gl.draw(motion.pose(ns,status,current.get(),reduced,strength));
                 if(!sent){
                     sent=true;post(()->{
@@ -240,7 +256,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
                         if(actions!=null)actions.onMotionAvailable(true);
                     });
                 }
-                int ms=status==Mode.SPEAKING?16:reduced?450:status==Mode.IDLE?84:50;
+                int ms=status==Mode.SPEAKING?16:reduced?450:actor.isMoving()?16:status==Mode.IDLE?84:50;
                 // Hold the last gentle pose when reduced motion is on; keep speech responsive.
                 if(!done.get()){
                     long cost=(System.nanoTime()-ns)/1000000;

@@ -1,6 +1,8 @@
 package com.personal.foldbento.theme
 
 import android.app.Activity
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.DisposableEffect
 import com.personal.foldbento.model.CardSurfaceStyle
 import com.personal.foldbento.model.DarkModeOption
 import com.personal.foldbento.model.MatrixBackground
@@ -339,6 +345,18 @@ fun MatrixBackgroundOverlay(modifier: Modifier = Modifier) {
     }
 }
 
+/** Dark icons on a light background, light icons on a dark one. */
+private fun applySystemBarIcons(view: View, darkIcons: Boolean) {
+    val window = (view.context as? Activity)?.window ?: return
+    val controller = WindowCompat.getInsetsController(window, view)
+    // Setting an unchanged value is ignored, even if the system no longer shows it. Flipping it
+    // first forces a resend; both calls land in the same frame, so nothing flickers.
+    controller.isAppearanceLightStatusBars = !darkIcons
+    controller.isAppearanceLightStatusBars = darkIcons
+    controller.isAppearanceLightNavigationBars = !darkIcons
+    controller.isAppearanceLightNavigationBars = darkIcons
+}
+
 @Composable
 fun FoldBentoTheme(
     styleMode: StyleMode,
@@ -377,12 +395,23 @@ fun FoldBentoTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !useDark
-                controller.isAppearanceLightNavigationBars = !useDark
+        SideEffect { applySystemBarIcons(view, darkIcons = !useDark) }
+        // The system can drop the icon colour while the launcher is in the background; nothing
+        // recomposes on the way back, so set it again whenever the launcher returns to the front.
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(view, lifecycle, useDark) {
+            val onResume = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) applySystemBarIcons(view, darkIcons = !useDark)
+            }
+            val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (focused) applySystemBarIcons(view, darkIcons = !useDark)
+            }
+            val observer = view.viewTreeObserver
+            lifecycle.addObserver(onResume)
+            observer.addOnWindowFocusChangeListener(onFocus)
+            onDispose {
+                lifecycle.removeObserver(onResume)
+                (if (observer.isAlive) observer else view.viewTreeObserver).removeOnWindowFocusChangeListener(onFocus)
             }
         }
     }

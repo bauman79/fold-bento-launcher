@@ -1,0 +1,61 @@
+package dev.mori.b4;
+
+import static java.lang.Math.*;
+
+/**
+ * Short additive head/face/shoulder curves. Every curve starts and ends at exactly zero,
+ * so the avatar always returns to its base motion. No hand gestures: the portrait has no hands.
+ */
+public enum MoriGesture {
+    NONE(0f),
+    NOD(.62f), DOUBLE_NOD(1.05f), HEAD_SHAKE(1.15f), TILT_CURIOUS(1.5f), SHRUG(1.1f),
+    LEAN_IN(1.6f), LEAN_BACK(1.5f), LOOK_AWAY_THINK(1.6f), EYE_ROLL_PLAYFUL(1.2f),
+    WINK(.55f), BIG_EYES(1.1f), SIGH(1.6f), GIGGLE(1.3f),
+    /** Idle-only behaviour, never requested by the AI. */
+    LOOK_AROUND(3.2f), YAWN(2.6f), STRETCH(2.2f), GLANCE_SMILE(2.4f);
+
+    static final int YAW=0,PITCH=1,TILT=2,X=3,Y=4,BODY=5,LIFT=6,BREATH=7,GAZE_X=8,GAZE_Y=9,
+        RAISE=10,BROW=11,WIDE=12,SMILE=13,CHEEK=14,BLINK=15,WINKED=16,GAP=17,JAW=18,COUNT=19;
+    final float seconds;
+    MoriGesture(float seconds){this.seconds=seconds;}
+    public boolean isIdleOnly(){return ordinal()>=LOOK_AROUND.ordinal();}
+
+    /** 0 -> 1 -> 0 with flat ends. */
+    private static float hump(float t,float in,float out){
+        return smooth(t/in)*smooth((1-t)/(1-out));
+    }
+    private static float smooth(float x){x=max(0f,min(1f,x));return x*x*(3-2*x);}
+    private static float wave(float t,float turns){return (float)sin(2*PI*turns*t);}
+
+    /** Adds this gesture at normalized time t (0..1) to out. */
+    void add(float t,float k,float[] out){
+        if(t<=0||t>=1)return;
+        float e;
+        switch(this){
+            case NOD: e=(float)pow(sin(PI*t),2)*k;out[PITCH]+=.085f*e;out[Y]+=3.5f*e;break;
+            case DOUBLE_NOD: e=(float)pow(sin(2*PI*t),2)*k*(t<.5f?1:.68f);out[PITCH]+=.080f*e;out[Y]+=3.2f*e;break;
+            case HEAD_SHAKE: e=hump(t,.2f,.7f)*k;out[YAW]+=.115f*wave(t,2)*e;out[GAZE_X]-=2f*wave(t,2)*e;break;
+            case TILT_CURIOUS: e=hump(t,.28f,.66f)*k;out[TILT]+=.095f*e;out[X]+=4f*e;out[RAISE]+=.28f*e;out[BROW]+=.28f*e;break;
+            case SHRUG: e=hump(t,.34f,.55f)*k;out[LIFT]+=15f*e;out[TILT]-=.035f*e;out[RAISE]+=.34f*e;out[Y]+=2f*e;break;
+            case LEAN_IN: e=hump(t,.34f,.62f)*k;out[PITCH]+=.045f*e;out[Y]+=6f*e;out[BODY]+=3f*e;out[WIDE]+=.20f*e;break;
+            case LEAN_BACK: e=hump(t,.32f,.62f)*k;out[PITCH]-=.060f*e;out[Y]-=5f*e;out[BODY]-=3f*e;out[RAISE]+=.18f*e;break;
+            case LOOK_AWAY_THINK: e=hump(t,.24f,.72f)*k;out[YAW]+=.050f*e;out[GAZE_X]+=6f*e;out[GAZE_Y]-=3.2f*e;out[BROW]+=.30f*e;break;
+            case EYE_ROLL_PLAYFUL: e=hump(t,.2f,.8f)*k;
+                out[GAZE_X]+=7f*(float)-cos(PI*t)*e;out[GAZE_Y]-=4.6f*(float)sin(PI*t)*e;out[TILT]-=.035f*e;out[RAISE]+=.20f*e;break;
+            case WINK: e=hump(t,.34f,.62f);out[WINKED]+=e;out[SMILE]+=.25f*e*k;out[TILT]+=.030f*e*k;break;
+            case BIG_EYES: e=hump(t,.16f,.62f)*k;out[WIDE]+=.85f*e;out[RAISE]+=.55f*e;out[PITCH]-=.018f*e;break;
+            case SIGH: e=hump(t,.35f,.45f)*k;out[BREATH]+=1.1f*e;out[LIFT]+=4f*e;
+                e=hump(t,.6f,.8f)*k;out[PITCH]+=.045f*e;out[BLINK]+=.55f*e;break;
+            case GIGGLE: e=hump(t,.15f,.65f)*k;out[LIFT]+=4.5f*(float)abs(sin(PI*5*t))*e;out[PITCH]+=.022f*wave(t,4)*e;
+                out[SMILE]+=.45f*e;out[CHEEK]+=.45f*e;out[BLINK]+=.25f*e;break;
+            case LOOK_AROUND: e=hump(t,.15f,.85f)*k;out[YAW]+=.100f*wave(t,1)*e;out[GAZE_X]+=6f*wave(t+.03f,1)*e;break;
+            case YAWN: e=hump(t,.42f,.66f)*k;out[GAP]+=17f*e;out[JAW]+=8f*e;out[BLINK]+=.92f*e;out[PITCH]-=.040f*e;out[RAISE]+=.30f*e;break;
+            case STRETCH: e=hump(t,.4f,.62f)*k;out[LIFT]+=13f*e;out[PITCH]-=.050f*e;out[TILT]+=.05f*wave(t,1)*e;out[BLINK]+=.6f*e;break;
+            case GLANCE_SMILE: {
+                float away=hump(min(.999f,t/.5f),.35f,.7f)*(t<.5f?1:0)*k,back=t>.5f?hump((t-.5f)*2,.3f,.6f)*k:0;
+                out[YAW]-=.075f*away;out[GAZE_X]-=7f*away;out[SMILE]+=.50f*back;out[CHEEK]+=.42f*back;out[RAISE]+=.15f*back;break;
+            }
+            default: break;
+        }
+    }
+}

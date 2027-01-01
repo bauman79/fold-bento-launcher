@@ -54,7 +54,7 @@ final class MoriGl {
             return img;
         }
     }
-    MoriMotion init(SurfaceTexture texture)throws IOException{
+    MoriMotion init(SurfaceTexture texture,MoriActor actor)throws IOException{
         display=EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         expect(display!=EGL14.EGL_NO_DISPLAY,"display");
         int[] nums=new int[2];
@@ -98,7 +98,7 @@ final class MoriGl {
             }finally{image.recycle();}
         }
         glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
-        return new MoriMotion(data("motion.f32"));
+        return new MoriMotion(data("motion.f32"),actor);
     }
     void draw(float[] values){
         expect(EGL14.eglQuerySurface(display,surface,EGL14.EGL_WIDTH,size,0)

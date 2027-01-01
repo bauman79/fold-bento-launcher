@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 44`, `versionName = "4.0.0"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 45`, `versionName = "4.1.0"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -94,11 +94,11 @@ fold-bento-launcher/
 
 ## 4. 테스트 및 빌드 명령
 
-### 4-1. JUnit 단위 테스트 (92개 기준)
+### 4-1. JUnit 단위 테스트 (106개 기준)
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
 ```
-(`v4.0.0` 기준 `92 tests completed, 0 failed`)
+(`v4.1.0` 기준 `106 tests completed, 0 failed`)
 
 ### 4-2. 모리 B4 `MotionChecks.java` JVM 계약 검사 (PASS 25 기준)
 필요 파일:
@@ -116,8 +116,14 @@ javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d "$OUT"
   app/src/main/java/dev/mori/b4/MoriMotion.java \
   app/src/main/java/dev/mori/b4/MoriTurn.java \
   app/src/main/java/dev/mori/b4/MoriTapGate.java \
-  checks/MotionChecks.java
+  app/src/main/java/dev/mori/b4/MoriLipSync.java \
+  app/src/main/java/dev/mori/b4/MoriViseme.java \
+  app/src/main/java/dev/mori/b4/MoriActor.java \
+  app/src/main/java/dev/mori/b4/MoriEmotion.java \
+  app/src/main/java/dev/mori/b4/MoriGesture.java \
+  checks/MotionChecks.java checks/AvatarChecks.java
 java -cp "$OUT" dev.mori.b4.MotionChecks app/src/main/assets/mori_b4/motion.f32 "$OUT/poses.json"
+java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 13
 ```
 (이 VM에서는 `$ANDROID_HOME` 대신 `/opt/android-sdk` 경로 사용)
 
@@ -138,7 +144,7 @@ PASS 25
 
 ## 5. 배포 순서 (인앱 업데이터 호환)
 
-1. `app/build.gradle.kts`에서 `versionCode`(현재 44 → 다음 45 이상)와 `versionName` 증가
+1. `app/build.gradle.kts`에서 `versionCode`(현재 45 → 이미 배포했다면 46 이상)와 `versionName` 증가
 2. `./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace` 통과
 3. `aapt2 dump badging`으로 `versionCode`/`versionName` 확인
 4. `apksigner verify --print-certs`로 서명 인증서 DN이 `CN=FoldBento Personal`인지 확인

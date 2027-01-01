@@ -237,14 +237,15 @@ class VoiceSessionController(
         settings: VoiceSettings,
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
-        personalityNote: String = ""
+        personalityNote: String = "",
+        avatarPersona: Boolean = false
     ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) {
                 stopSessionInternal("user_toggle_off")
                 return false
             }
-            return startSessionInternal(settings, characterName, tonePreset, personalityNote)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona)
         }
     }
 
@@ -252,11 +253,12 @@ class VoiceSessionController(
         settings: VoiceSettings,
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
-        personalityNote: String = ""
+        personalityNote: String = "",
+        avatarPersona: Boolean = false
     ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) return false
-            return startSessionInternal(settings, characterName, tonePreset, personalityNote)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona)
         }
     }
 
@@ -264,13 +266,14 @@ class VoiceSessionController(
         settings: VoiceSettings,
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
-        personalityNote: String = ""
+        personalityNote: String = "",
+        avatarPersona: Boolean = false
     ): Boolean {
         if (!settings.enabled) return false
         val provider = settings.provider
 
         if (provider == VoiceProvider.LOCAL_GEMMA) {
-            return startLocalGemmaSession(settings, characterName, tonePreset, personalityNote)
+            return startLocalGemmaSession(settings, characterName, tonePreset, personalityNote, avatarPersona)
         }
 
         val apiKey = keyStore.getKey(provider)
@@ -310,6 +313,7 @@ class VoiceSessionController(
         turnSeq.incrementAndGet()
         activeSettings = settings
         activeApiKey = apiKey
+        resetAvatar(avatarPersona)
         audioEngine.setOutputGain(settings.outputGain)
         scheduleEngine.resetSessionMemory()
         weatherEngine?.resetSessionMemory()
@@ -334,7 +338,15 @@ class VoiceSessionController(
             memorySummaryBlock = memorySummary,
             scheduleWriteEnabled = settings.scheduleWriteEnabled,
             tonePreset = tonePreset,
-            personalityNote = personalityNote
+            personalityNote = personalityNote,
+            avatarPersona = avatarPersona,
+            avatarSituation = if (avatarPersona) {
+                val now = nowMillisProvider()
+                val last = if (settings.conversationMemoryEnabled) {
+                    memoryStore?.listValidMemories(now)?.maxOfOrNull { it.createdAtMillis }
+                } else null
+                AvatarPersona.situation(now, last)
+            } else ""
         )
         val config = VoiceSessionConfig(
             provider = provider,
@@ -408,6 +420,47 @@ class VoiceSessionController(
             nearbyPlacesPopup = preservedPopup,
             pendingPostChatAction = preservedPostAction
         )
+    }
+
+    // ===== Mori avatar expression (no-op for sessions started from the robot or the cat) =====
+
+    private val avatarCueSeq = AtomicLong(0L)
+    @Volatile
+    private var avatarActive: Boolean = false
+    @Volatile
+    private var lastAvatarExpression: AvatarExpression? = null
+    private val avatarSentence = StringBuffer()
+
+    private fun resetAvatar(active: Boolean) {
+        avatarActive = active
+        lastAvatarExpression = null
+        avatarSentence.setLength(0)
+    }
+
+    private fun expressAvatar(expression: AvatarExpression?, withSpeech: Boolean) {
+        if (!avatarActive || expression == null) return
+        lastAvatarExpression = expression
+        _uiState.value = _uiState.value.copy(
+            avatarCue = AvatarCue(
+                id = avatarCueSeq.incrementAndGet(),
+                emotion = expression.emotion,
+                gesture = expression.gesture,
+                intensity = expression.intensity,
+                withSpeech = withSpeech
+            )
+        )
+    }
+
+    /** Cloud replies arrive in fragments: estimate once per finished sentence. */
+    private fun feedAvatarSentence(delta: String) {
+        if (!avatarActive) return
+        avatarSentence.append(delta)
+        val end = avatarSentence.indexOfLast { it == '.' || it == '!' || it == '?' || it == '\n' }
+        if (end < 0 && avatarSentence.length < 60) return
+        val cut = if (end < 0) avatarSentence.length else end + 1
+        val sentence = avatarSentence.substring(0, cut)
+        avatarSentence.delete(0, cut)
+        expressAvatar(AvatarEmotionEstimator.fromReply(sentence), withSpeech = true)
     }
 
     // ===== RealtimeVoiceListener callbacks (strictly guarded by active sessionId!) =====
@@ -498,12 +551,15 @@ class VoiceSessionController(
             subtitleText = text.take(80),
             grounding = null
         )
+        expressAvatar(AvatarEmotionEstimator.fromUser(text), withSpeech = false)
     }
 
     override fun onAssistantTranscriptDelta(sessionId: Long, delta: String) {
         if (sessionId != sessionSeq.get()) return
         if (_uiState.value.sessionState == VoiceSessionState.LOCAL_SPEAKING) return
         currentAssistantTranscript.append(delta)
+        audioEngine.appendSpokenText(delta)
+        feedAvatarSentence(delta)
         val compact = currentAssistantTranscript.toString().trim().takeLast(120)
         _uiState.value = _uiState.value.copy(subtitleText = compact)
     }
@@ -518,6 +574,7 @@ class VoiceSessionController(
         if (sessionId != sessionSeq.get()) return
         if (_uiState.value.sessionState == VoiceSessionState.LOCAL_SPEAKING) return
 
+        avatarSentence.setLength(0)
         // Persist compact non-private turn to 30-day on-device conversation memory
         val uText = currentUserTranscript.toString().trim()
         val aText = currentAssistantTranscript.toString().trim()
@@ -570,6 +627,7 @@ class VoiceSessionController(
         audioEngine.flushPlayback("user_barge_in")
         audioEngine.setMicUploadPaused(_uiState.value.isMuted)
         activeClient?.cancelResponse()
+        avatarSentence.setLength(0)
         currentUserTranscript.clear()
         currentAssistantTranscript.clear()
         currentTurnUsedPrivateSchedule = false
@@ -888,7 +946,8 @@ class VoiceSessionController(
         settings: VoiceSettings,
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
-        personalityNote: String = ""
+        personalityNote: String = "",
+        avatarPersona: Boolean = false
     ): Boolean {
         val validation = LocalModelStorage.validateModelFile(settings.localModelPath)
         if (!validation.isValid) {
@@ -925,6 +984,7 @@ class VoiceSessionController(
         localCharacterName = characterName
         localTonePreset = tonePreset
         localPersonalityNote = personalityNote.trim().take(120)
+        resetAvatar(avatarPersona)
         audioEngine.setOutputGain(settings.outputGain)
 
         _uiState.value = VoiceUiSnapshot(
@@ -1030,6 +1090,7 @@ class VoiceSessionController(
             amplitude = 0f,
             subtitleText = "로컬 AI 생각하는 중..."
         )
+        expressAvatar(AvatarEmotionEstimator.fromUser(clean), withSpeech = false)
 
         val settings = activeSettings
         scope.launch(ioDispatcher) {
@@ -1154,8 +1215,9 @@ class VoiceSessionController(
                     memoryStore.buildPromptContext(nowMillisProvider(), maxEntries = 3).take(140)
                 } else ""
                 val prompt = buildString {
-                    append("당신은 홈 화면 동반자 '").append(localCharacterName).append("'입니다. ")
+                    append(if (avatarActive) "당신은 홈 화면 친구 '" else "당신은 홈 화면 동반자 '").append(localCharacterName).append("'입니다. ")
                     append(localTonePreset.promptRule)
+                    if (avatarActive) append(' ').append(AvatarPersona.localClause(lastAvatarExpression))
                     if (localPersonalityNote.isNotBlank()) {
                         append(" 성격: ").append(localPersonalityNote).append(".")
                     }
@@ -1179,8 +1241,12 @@ class VoiceSessionController(
         }
     }
 
-    private fun speakLocalAndContinue(sessionId: Long, userText: String, replyText: String, saveMemory: Boolean) {
+    private fun speakLocalAndContinue(sessionId: Long, userText: String, rawReply: String, saveMemory: Boolean) {
         if (sessionId != sessionSeq.get()) return
+        // Tags are removed before memory, subtitles and TTS see the reply.
+        val parsed = AvatarTagParser.parse(rawReply)
+        val replyText = parsed.spokenText.ifBlank { "잘 이해하지 못했어요. 다시 말씀해 주세요." }
+        expressAvatar(parsed.expression ?: AvatarEmotionEstimator.fromReply(replyText), withSpeech = true)
         if (saveMemory && activeSettings.conversationMemoryEnabled && memoryStore != null) {
             memoryStore.recordTurn(userText, replyText, nowMillisProvider())
             refreshMemoryCount()

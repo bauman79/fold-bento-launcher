@@ -1518,7 +1518,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             settings = effectiveSettings,
             characterName = personaName,
             tonePreset = tonePreset,
-            personalityNote = personalityNote
+            personalityNote = personalityNote,
+            avatarPersona = true
         )
         voiceOwnedByMori = started
         return started

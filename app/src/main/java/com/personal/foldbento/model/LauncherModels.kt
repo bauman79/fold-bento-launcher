@@ -316,6 +316,9 @@ data class DashboardBlock(
     val moriMouthStrength: Float = 1.0f,
     val moriReducedMotion: Boolean = false,
     val moriSyncOffsetMs: Int = 0,
+    val moriExpressiveness: Int = 1,       // 0 calm, 1 normal, 2 rich
+    val moriAutoGesture: Boolean = true,
+    val moriIdlePlay: Boolean = true,
     val moriPersonaName: String = "모리",
     val moriTonePreset: com.personal.foldbento.voice.VoiceTonePreset = com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE,
     val moriPersonalityNote: String = "",

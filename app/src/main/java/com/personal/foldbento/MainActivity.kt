@@ -118,6 +118,8 @@ import com.personal.foldbento.model.StyleMode
 import com.personal.foldbento.theme.FoldBentoTheme
 import com.personal.foldbento.theme.LocalBentoColors
 import com.personal.foldbento.theme.MatrixBackgroundOverlay
+import com.personal.foldbento.ui.BentoRowSpec
+import com.personal.foldbento.ui.balanceBentoColumns
 import com.personal.foldbento.ui.AddBlockBottomSheet
 import com.personal.foldbento.ui.AppsDrawerScreen
 import com.personal.foldbento.ui.BentoBlockContainer
@@ -549,45 +551,29 @@ internal fun computeDockMagnification(pointerIndexFloat: Float?, itemIndex: Int)
     return (1f + 0.42f * kotlin.math.exp(-dist * dist * 1.15f)).coerceIn(1f, 1.44f)
 }
 
-private fun PackedRow.compressibleMinHeightDp(): Int? {
-    val blks = blocks()
-    if (blks.size != 1) return null
-    val b = blks.first()
-    return when {
-        b.type == BlockType.CALENDAR_CARD &&
-            b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE -> 285
-        b.type == BlockType.TODO_CARD -> 225
-        b.type == BlockType.PHOTO_GALLERY -> 125
-        else -> null
-    }
+/** Smallest height (dp) a card that scrolls inside may be cut to, or null if it cannot scroll. */
+private fun DashboardBlock.scrollFloorDp(): Int? = when {
+    type == BlockType.CALENDAR_CARD &&
+        calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE -> 360
+    type == BlockType.TODO_CARD -> 260
+    type == BlockType.PHOTO_GALLERY -> 125
+    else -> null
 }
 
-private fun PackedRow.stretchPriority(): Int {
-    return blocks().maxOfOrNull { b ->
-        when (b.type) {
-            BlockType.PHOTO_GALLERY -> 6
-            BlockType.CALENDAR_CARD -> if (
-                b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE ||
-                b.calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.MONTH_GRID
-            ) 5 else 3
-            BlockType.TODO_CARD -> 5
-            BlockType.MEMO_CARD -> 4
-            BlockType.APP_FOLDER -> 4
-            BlockType.DDAY_CARD -> 3
-            BlockType.HABIT_TRACKER -> 3
-            BlockType.PROJECT_TRACKER -> 4
-            BlockType.UP_NEXT_TIMELINE -> 3
-            BlockType.METRIC_COUNTER -> 3
-            BlockType.MORI_VOICE_CARD -> 3
-            BlockType.CLIPBOARD_SNIPPETS -> 3
-            BlockType.VOICE_MEMO_CARD -> 3
-            BlockType.MARKET_TICKER -> 2
-            BlockType.CLOCK_DATE -> 2
-            BlockType.MEDIA_PLAYER -> 2
-            BlockType.SYSTEM_WIDGET -> 1
-            else -> 1
-        }
-    } ?: 1
+/** How many dp a card can gain before it looks empty. */
+private fun DashboardBlock.growLimitDp(): Int = when (type) {
+    BlockType.PHOTO_GALLERY -> 260
+    BlockType.CALENDAR_CARD -> if (
+        calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE ||
+        calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.MONTH_GRID
+    ) 220 else 80
+    BlockType.TODO_CARD -> 220
+    BlockType.MEMO_CARD, BlockType.PROJECT_TRACKER, BlockType.UP_NEXT_TIMELINE -> 120
+    BlockType.FOCUS_TIMER -> 90
+    BlockType.APP_FOLDER, BlockType.DDAY_CARD, BlockType.HABIT_TRACKER, BlockType.METRIC_COUNTER,
+    BlockType.CLIPBOARD_SNIPPETS, BlockType.VOICE_MEMO_CARD, BlockType.MORI_VOICE_CARD -> 60
+    BlockType.QUICK_SEARCH, BlockType.WEB_SHORTCUT, BlockType.SYSTEM_WIDGET -> 12
+    else -> 36
 }
 
 private fun PackedRow.preferredMinDp(): Int {
@@ -600,11 +586,8 @@ private fun PackedRow.preferredMinDp(): Int {
 }
 
 /**
- * Smart 2-Column Bento Auto-Aligner for Unfolded Fold8 Main Screen:
- * 1. If the taller column contains a scrollable/flexible card (e.g. Large Schedule Calendar or Todo),
- *    cleanly bounds its visible height (with smooth internal scrolling) to align with the opposite column's baseline.
- * 2. If there is still a height mismatch (e.g. Photo Gallery or bottom cards slightly shorter),
- *    expands the best visual/stretchable row in the shorter column so BOTH columns end on the exact same bottom line.
+ * Two-column bento for the unfolded main screen. Row heights come from [balanceBentoColumns]:
+ * cards keep their full content while the screen has room, then both bottom lines are aligned.
  */
 @Composable
 private fun BalancedBentoTwoColumnLayout(
@@ -612,6 +595,7 @@ private fun BalancedBentoTwoColumnLayout(
     rightRows: List<PackedRow>,
     horizontalGap: Dp,
     verticalGap: Dp,
+    viewportHeight: Dp,
     modifier: Modifier = Modifier,
     renderRow: @Composable (row: PackedRow, baseIdx: Int, fillAssignedHeight: Boolean) -> Unit
 ) {
@@ -647,80 +631,26 @@ private fun BalancedBentoTwoColumnLayout(
             return maxOf(intrinsic, prefPx, 64.dp.roundToPx())
         }
 
-        val leftHeights = IntArray(leftCount) { i -> naturalHeightPx(leftMeasurables[i], leftRows[i]) }
-        val rightHeights = IntArray(rightRows.size) { i -> naturalHeightPx(rightMeasurables[i], rightRows[i]) }
-
-        fun columnTotal(heights: IntArray): Int {
-            if (heights.isEmpty()) return 0
-            return heights.sum() + (heights.size - 1) * vGapPx
+        fun spec(measurable: Measurable, row: PackedRow): BentoRowSpec {
+            val natural = naturalHeightPx(measurable, row)
+            val floorDp = row.blocks().singleOrNull()?.scrollFloorDp()
+            return BentoRowSpec(
+                natural = natural,
+                floor = floorDp?.let { minOf(natural, it.dp.roundToPx()) } ?: natural,
+                grow = row.blocks().maxOf { it.growLimitDp() }.dp.roundToPx()
+            )
         }
 
-        if (leftCount > 0 && rightRows.isNotEmpty()) {
-            fun balanceTallerIntoShorter(
-                tallerRows: List<PackedRow>,
-                tallerH: IntArray,
-                shorterRows: List<PackedRow>,
-                shorterH: IntArray
-            ) {
-                var diff = columnTotal(tallerH) - columnTotal(shorterH)
-                if (diff <= 0) return
+        val (leftHeights, rightHeights) = balanceBentoColumns(
+            left = leftRows.mapIndexed { i, row -> spec(leftMeasurables[i], row) },
+            right = rightRows.mapIndexed { i, row -> spec(rightMeasurables[i], row) },
+            gap = vGapPx,
+            viewport = viewportHeight.roundToPx(),
+            snap = 110.dp.roundToPx()
+        )
 
-                // Step 1: Compress scrollable/flexible cards in the taller column first (Large Calendar / Todo / Gallery)
-                val shrinkableIndices = tallerRows.indices.filter { idx ->
-                    val minDp = tallerRows[idx].compressibleMinHeightDp()
-                    minDp != null && tallerH[idx] > minDp.dp.roundToPx()
-                }
-                if (shrinkableIndices.isNotEmpty()) {
-                    val totalShrinkCap = shrinkableIndices.sumOf { idx ->
-                        (tallerH[idx] - tallerRows[idx].compressibleMinHeightDp()!!.dp.roundToPx()).coerceAtLeast(0)
-                    }
-                    val toShrink = minOf(diff, totalShrinkCap)
-                    if (toShrink > 0 && totalShrinkCap > 0) {
-                        var remainingShrink = toShrink
-                        shrinkableIndices.forEachIndexed { pos, idx ->
-                            val cap = (tallerH[idx] - tallerRows[idx].compressibleMinHeightDp()!!.dp.roundToPx()).coerceAtLeast(0)
-                            val share = if (pos == shrinkableIndices.lastIndex) {
-                                minOf(cap, remainingShrink)
-                            } else {
-                                minOf(cap, ((toShrink.toLong() * cap) / totalShrinkCap).toInt())
-                            }
-                            tallerH[idx] -= share
-                            remainingShrink -= share
-                        }
-                    }
-                }
-
-                // Step 2: Stretch best visual row(s) in the shorter column so both bottom lines align pixel-perfectly
-                diff = columnTotal(tallerH) - columnTotal(shorterH)
-                val maxStretchPx = 220.dp.roundToPx()
-                if (diff in 1..maxStretchPx) {
-                    var bestIdx = shorterRows.lastIndex
-                    var bestScore = -1
-                    shorterRows.forEachIndexed { idx, row ->
-                        val score = row.stretchPriority()
-                        if (score >= bestScore) {
-                            bestScore = score
-                            bestIdx = idx
-                        }
-                    }
-                    if (bestScore >= 3 || diff <= 110.dp.roundToPx()) {
-                        shorterH[bestIdx] += diff
-                    } else {
-                        val perRow = diff / shorterH.size
-                        val rem = diff - perRow * shorterH.size
-                        for (i in shorterH.indices) {
-                            shorterH[i] += perRow + if (i == shorterH.lastIndex) rem else 0
-                        }
-                    }
-                }
-            }
-
-            if (columnTotal(leftHeights) >= columnTotal(rightHeights)) {
-                balanceTallerIntoShorter(leftRows, leftHeights, rightRows, rightHeights)
-            } else {
-                balanceTallerIntoShorter(rightRows, rightHeights, leftRows, leftHeights)
-            }
-        }
+        fun columnTotal(heights: IntArray): Int =
+            if (heights.isEmpty()) 0 else heights.sum() + (heights.size - 1) * vGapPx
 
         val leftPlaceables = leftMeasurables.mapIndexed { i, m ->
             m.measure(Constraints.fixed(colWidth, leftHeights[i]))
@@ -1258,23 +1188,28 @@ private fun LauncherRootScreen(
                                     } else Modifier
                                     val leftRows = packBlocksIntoRows(tabBlocks.filter { it.column == 0 })
                                     val rightRows = packBlocksIntoRows(tabBlocks.filter { it.column == 1 })
-                                    LazyColumn(
-                                        contentPadding = PaddingValues(start = 18.dp, end = 80.dp, top = 10.dp, bottom = 28.dp),
-                                        modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
-                                    ) {
-                                        item {
-                                            BalancedBentoTwoColumnLayout(
-                                                leftRows = leftRows,
-                                                rightRows = rightRows,
-                                                horizontalGap = cardGap + 2.dp,
-                                                verticalGap = cardGap,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .animateContentSize(
-                                                        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                                                    )
-                                            ) { row, baseIdx, fillH ->
-                                                RenderPackedRow(row, baseIdx, fillAssignedHeight = fillH)
+                                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                                        // Same 10 + 28 dp as contentPadding below.
+                                        val viewportHeight = (maxHeight - 38.dp).coerceAtLeast(0.dp)
+                                        LazyColumn(
+                                            contentPadding = PaddingValues(start = 18.dp, end = 80.dp, top = 10.dp, bottom = 28.dp),
+                                            modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
+                                        ) {
+                                            item {
+                                                BalancedBentoTwoColumnLayout(
+                                                    leftRows = leftRows,
+                                                    rightRows = rightRows,
+                                                    horizontalGap = cardGap + 2.dp,
+                                                    verticalGap = cardGap,
+                                                    viewportHeight = viewportHeight,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .animateContentSize(
+                                                            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                                        )
+                                                ) { row, baseIdx, fillH ->
+                                                    RenderPackedRow(row, baseIdx, fillAssignedHeight = fillH)
+                                                }
                                             }
                                         }
                                     }

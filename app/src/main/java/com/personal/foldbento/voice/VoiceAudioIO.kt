@@ -23,7 +23,11 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
+import dev.mori.b4.KoreanVisemeMapper
+import dev.mori.b4.MoriSpeechPlan
 import dev.mori.b4.MoriTurn
+import dev.mori.b4.MoriViseme
+import dev.mori.b4.TtsRangeMark
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
@@ -70,6 +74,8 @@ interface VoiceAudioEngine {
     fun markAssistantTurnComplete(onDrained: (VoiceAudioTurnMetrics) -> Unit = {}) {
         onDrained(VoiceAudioTurnMetrics())
     }
+    /** Transcript of the reply being played, in order. Used only to shape the avatar's lips. */
+    fun appendSpokenText(text: String) {}
     fun flushPlayback(reason: String = "barge_in")
     fun speakLocalKorean(text: String, onDone: () -> Unit)
     fun playTestTone(onResult: (String) -> Unit = {}) {}
@@ -119,6 +125,20 @@ internal fun computePcm16Rms(bytes: ByteArray): Float {
     }
     if (samples == 0) return 0f
     return (sqrt(sumSq / samples).toFloat() * 3.2f).coerceIn(0f, 1f)
+}
+
+/** Sample rate from the WAV header, 0 if missing. TTS range marks count frames at this rate. */
+internal fun wavSampleRateHz(wav: ByteArray): Int {
+    var pos = 12
+    fun u32(o: Int) = (0..3).fold(0) { acc, i -> acc or ((wav[o + i].toInt() and 0xFF) shl (8 * i)) }
+    while (pos + 16 <= wav.size) {
+        if (String(wav, pos, 4, Charsets.US_ASCII) == "fmt ") return u32(pos + 12)
+        val len = u32(pos + 4)
+        if (len < 0) return 0
+        pos += 8 + len + (len and 1)
+        if (pos < 0) return 0
+    }
+    return 0
 }
 
 /**
@@ -546,6 +566,10 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
     private var activeMoriGen: Long = -1L
     private var activeMoriTurn: MoriTurn? = null
     private var moriHeadTicker: ScheduledFuture<*>? = null
+    // Text that arrived before its audio started, and the whole-file plan of an on-device reply.
+    private val pendingLipText = ArrayList<List<MoriViseme>>()
+    private var pendingSpeechPlan: MoriSpeechPlan? = null
+    private var moriTurnClosing = false
     private val moriTickerExecutor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "mori-audio-head").apply { isDaemon = true }
     }
@@ -569,6 +593,22 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
         _moriActiveTurn.value = null
     }
 
+    private fun clearPendingLipLocked() {
+        pendingLipText.clear()
+        pendingSpeechPlan = null
+        moriTurnClosing = false
+    }
+
+    override fun appendSpokenText(text: String) {
+        val units = KoreanVisemeMapper.map(text)
+        if (units.isEmpty()) return
+        synchronized(moriLock) {
+            val turn = activeMoriTurn
+            if (turn != null && !moriTurnClosing) turn.appendText(units)
+            else if (pendingLipText.size < 256) pendingLipText.add(units)
+        }
+    }
+
     private val moriPlaybackObserver = object : PcmPlaybackObserver {
         override fun onTurnBegin(turnGen: Long) {
             val (headNow, writtenNow) = synchronized(trackLock) {
@@ -579,6 +619,9 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
             turn.bindTrack(headNow, writtenNow)
             synchronized(moriLock) {
                 stopMoriTurnLocked(cancelTurn = true)
+                pendingSpeechPlan?.applyTo(turn)
+                pendingLipText.forEach(turn::appendText)
+                clearPendingLipLocked()
                 activeMoriGen = turnGen
                 activeMoriTurn = turn
                 _moriActiveTurn.value = turn
@@ -616,6 +659,8 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                 if (activeMoriGen == turnGen) {
                     stopMoriTurnLocked(cancelTurn = false)
                 }
+                // A transcript tail that outlived its audio must not leak into the next reply.
+                clearPendingLipLocked()
             }
         }
 
@@ -624,6 +669,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                 if (activeMoriGen <= turnGen || activeMoriTurn != null) {
                     stopMoriTurnLocked(cancelTurn = true)
                 }
+                clearPendingLipLocked()
             }
         }
     }
@@ -852,6 +898,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
     }
 
     override fun markAssistantTurnComplete(onDrained: (VoiceAudioTurnMetrics) -> Unit) {
+        synchronized(moriLock) { moriTurnClosing = activeMoriTurn != null }
         playbackPump.markTurnComplete(onDrained)
     }
 
@@ -946,14 +993,23 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
             val tmpWav = java.io.File(context.cacheDir, "mori_tts_${myGen}.wav")
             runCatching { if (tmpWav.exists()) tmpWav.delete() }
             val synthUid = "synth_${myGen}_${UUID.randomUUID()}"
+            val rangeMarks = java.util.Collections.synchronizedList(ArrayList<TtsRangeMark>())
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
+                // Fires while the file is being made, not while it plays: keep the audio position only.
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    if (utteranceId == synthUid) rangeMarks.add(TtsRangeMark(start, frame))
+                }
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId != synthUid) return
                     Thread({
+                        var fileRateHz = 0
                         val pcm24k = try {
                             if (myGen != localSpeakGen.get() || !tmpWav.exists()) null
-                            else decodeWavToPcm16Mono24k(tmpWav.readBytes())
+                            else tmpWav.readBytes().let { wav ->
+                                fileRateHz = wavSampleRateHz(wav)
+                                decodeWavToPcm16Mono24k(wav)
+                            }
                         } catch (_: Throwable) {
                             null
                         } finally {
@@ -961,6 +1017,10 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                         }
                         if (myGen != localSpeakGen.get()) return@Thread
                         if (pcm24k != null && pcm24k.size >= 4) {
+                            val plan = runCatching {
+                                MoriSpeechPlan.build(text, pcm24k, synchronized(rangeMarks) { rangeMarks.toList() }, fileRateHz)
+                            }.getOrNull()
+                            synchronized(moriLock) { if (myGen == localSpeakGen.get()) pendingSpeechPlan = plan }
                             playbackPump.start()
                             val chunkBytes = 1920 // 40ms @ 24kHz mono PCM16
                             var off = 0

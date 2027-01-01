@@ -340,6 +340,7 @@ fun BentoBlockContainer(
                 pendingTodoCount = todos.count { !it.done },
                 editMode = editMode,
                 modifier = cardFill,
+                matchRowHeight = matchRowHeight,
                 onJumpToDiary = onJumpToDiary,
                 onEdit = onEditBlock,
                 onLongPress = onLongPressEnterEdit
@@ -390,6 +391,7 @@ fun BentoBlockContainer(
                 appsByPackage = appsByPackage,
                 editMode = editMode,
                 modifier = cardFill,
+                matchRowHeight = matchRowHeight,
                 onLaunch = onLaunchPackage,
                 onEditApps = onEditBlock,
                 onLongPress = onLongPressEnterEdit
@@ -464,6 +466,7 @@ fun BentoBlockContainer(
                 block = block,
                 isHalfWidth = isHalfWidth,
                 modifier = cardFill,
+                matchRowHeight = matchRowHeight,
                 onLongPress = onLongPressEnterEdit
             )
             BlockType.SYSTEM_WIDGET -> SystemWidgetCard(
@@ -1272,6 +1275,7 @@ private fun ClockDateWidgetCard(
     pendingTodoCount: Int,
     editMode: Boolean,
     modifier: Modifier = Modifier,
+    matchRowHeight: Boolean = false,
     onJumpToDiary: () -> Unit,
     onEdit: () -> Unit,
     onLongPress: () -> Unit
@@ -1380,7 +1384,7 @@ private fun ClockDateWidgetCard(
     ) {
         MatrixVentCorner(modifier = Modifier.align(Alignment.TopEnd))
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (matchRowHeight) Modifier.fillMaxHeight() else Modifier),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             if (isHalfWidth) {
@@ -2025,6 +2029,7 @@ private fun PinnedAppsCard(
     appsByPackage: Map<String, InstalledApp>,
     editMode: Boolean,
     modifier: Modifier = Modifier,
+    matchRowHeight: Boolean = false,
     onLaunch: (String) -> Unit,
     onEditApps: () -> Unit,
     onLongPress: () -> Unit
@@ -2159,27 +2164,11 @@ private fun PinnedAppsCard(
                 }
             }
         } else {
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = quickPagerState,
-                modifier = Modifier.fillMaxWidth(),
-                pageSpacing = 10.dp
-            ) { pageIdx ->
+            @Composable
+            fun AppsPage(pageIdx: Int, modifier: Modifier = Modifier) {
                 val pageApps = pages[pageIdx]
-                val pageOffset = kotlin.math.abs(
-                    (quickPagerState.currentPage - pageIdx) + quickPagerState.currentPageOffsetFraction
-                ).coerceIn(0f, 1f)
-                val depthScale = 0.90f + (1f - pageOffset) * 0.10f
-                val depthAlpha = 0.42f + (1f - pageOffset) * 0.58f
-
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = depthScale
-                            scaleY = depthScale
-                            alpha = depthAlpha
-                            translationY = pageOffset * 8f
-                        },
+                    modifier = modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(colGap)
                 ) {
                     pageApps.forEachIndexed { colIdx, app ->
@@ -2197,6 +2186,30 @@ private fun PinnedAppsCard(
                     repeat(cols - pageApps.size) {
                         Spacer(Modifier.weight(1f))
                     }
+                }
+            }
+            SizedPager(
+                modifier = if (matchRowHeight) Modifier.weight(1f) else Modifier,
+                pages = { AppsPage(0) }
+            ) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = quickPagerState,
+                    modifier = Modifier.fillMaxWidth(),
+                    pageSpacing = 10.dp
+                ) { pageIdx ->
+                    val pageOffset = kotlin.math.abs(
+                        (quickPagerState.currentPage - pageIdx) + quickPagerState.currentPageOffsetFraction
+                    ).coerceIn(0f, 1f)
+                    val depthScale = 0.90f + (1f - pageOffset) * 0.10f
+                    AppsPage(
+                        pageIdx,
+                        Modifier.graphicsLayer {
+                            scaleX = depthScale
+                            scaleY = depthScale
+                            alpha = 0.42f + (1f - pageOffset) * 0.58f
+                            translationY = pageOffset * 8f
+                        }
+                    )
                 }
             }
         }
@@ -4507,6 +4520,7 @@ private fun FocusTimerCard(
     block: DashboardBlock,
     isHalfWidth: Boolean,
     modifier: Modifier = Modifier,
+    matchRowHeight: Boolean = false,
     onLongPress: () -> Unit
 ) {
     val context = LocalContext.current
@@ -4698,10 +4712,7 @@ private fun FocusTimerCard(
             }
 
             // Horizontal Swipeable 3-Mode Pager
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth()
-            ) { page ->
+            val modePage: @Composable (Int) -> Unit = { page ->
                 when (page) {
                     // === PAGE 0: TIMER ===
                     0 -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -5024,6 +5035,15 @@ private fun FocusTimerCard(
                         }
                     }
                 }
+            }
+            SizedPager(
+                modifier = if (matchRowHeight) Modifier.weight(1f) else Modifier,
+                pages = { repeat(3) { modePage(it) } }
+            ) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth()
+                ) { page -> modePage(page) }
             }
 
             if (colors.isMatrix) {

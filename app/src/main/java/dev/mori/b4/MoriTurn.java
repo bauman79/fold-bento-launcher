@@ -1,5 +1,7 @@
 package dev.mori.b4;
 
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLongArray;
 import static java.lang.Math.*;
 
@@ -12,6 +14,10 @@ public final class MoriTurn {
     // Roughly 20.48s of features: bounded for long replies. Don't prefill a whole file.
     private static final int N=2048;
     private final AtomicLongArray cues = new AtomicLongArray(N);
+    // Optional text-derived mouth shapes, same ring and generation scheme as the energy cues.
+    private final AtomicLongArray shapes = new AtomicLongArray(N);
+    private final ConcurrentLinkedQueue<List<MoriViseme>> text = new ConcurrentLinkedQueue<>();
+    private final MoriLipSync sync = new MoriLipSync(this::shape);
     private final int rate, channels, window;
     private final double a,b,c;
     private final double[] lo=new double[2], mid=new double[2], hi=new double[2];
@@ -55,6 +61,20 @@ public final class MoriTurn {
         long data=(q(strength)<<24)|(q(round)<<16)|(q(wide)<<8)|q(hiss*ease(level*5.5));
         cues.set((int)seq&(N-1),((seq+1)<<32)|data);
         seq++;count=0;pow=below=vowel=air=0;
+        for(List<MoriViseme> t;(t=text.poll())!=null;)sync.append(t);
+        sync.accept(seq-1,(float)level);
+    }
+    /** Any thread: spoken text in order, as it arrives. Without text the mouth stays audio-driven. */
+    public void appendText(List<MoriViseme> units){if(!dead&&units!=null&&!units.isEmpty())text.add(units);}
+    /** Before the first write only: speaking rate and TTS range marks when the whole file is known. */
+    public void setTiming(float binsPerUnit,long[] anchorBins,int[] anchorUnits){
+        if(seq!=0||count!=0)return;
+        if(binsPerUnit>0)sync.setRate(binsPerUnit);
+        if(anchorBins!=null&&anchorUnits!=null&&anchorBins.length==anchorUnits.length)sync.setAnchors(anchorBins,anchorUnits);
+    }
+    private static long q7(float x){return round(127*sat(x));}
+    private void shape(long i,float open,float round,float wide,float close,float weight){
+        shapes.set((int)i&(N-1),((i+1)<<32)|(q7(open)<<25)|(q7(round)<<18)|(q7(wide)<<11)|(q7(close)<<4)|round(15*sat(weight)));
     }
     /** Only the bytes that the original write accepted, little endian, final output format. */
     public void acceptBytes(byte[] pcm,int offset,int length){
@@ -71,7 +91,7 @@ public final class MoriTurn {
         written+=length/channels;
     }
     /** Producer only. Do not cancel while the final audio is still queued. */
-    public void endOfWrites(){if(!dead&&!sealed){sealed=true;if(count!=0)emit();end=written;}}
+    public void endOfWrites(){if(!dead&&!sealed){sealed=true;if(count!=0)emit();sync.finish();end=written;}}
     public void cancel(){dead=true;frame=-1;}
     public boolean isCancelled(){return dead;}
 
@@ -108,6 +128,24 @@ public final class MoriTurn {
     /** Optional latency offset in ms (positive delays lip motion to match Bluetooth/speaker output). */
     public void setSyncOffsetMs(int ms){
         syncOffsetMs=max(-80,min(200,ms));
+    }
+
+    /** Renderer only. open, round, wide, close, weight; anticipates the sound by 30 ms. */
+    void sampleShape(long ns,float[] x){
+        x[0]=x[1]=x[2]=x[3]=x[4]=0;
+        long f=frame;
+        if(dead||f<0||ns-updateNs>120000000L)return;
+        long adj=f-(long)syncOffsetMs*rate/1000L;
+        if(adj<0||adj>=end)return;
+        long k=adj/window+3;float sum=0;
+        for(int i=-1;i<=1;i++){
+            long v=shapes.get((int)(k+i)&(N-1));
+            if((v>>>32)!=k+i+1)continue;
+            float w=(i==0?2:1),known=w*(v&15)/15f;
+            x[0]+=known*((v>>>25)&127);x[1]+=known*((v>>>18)&127);x[2]+=known*((v>>>11)&127);
+            x[3]+=known*((v>>>4)&127);sum+=known;
+        }
+        if(sum>0){for(int i=0;i<4;i++)x[i]/=sum*127f;x[4]=sum/4;}
     }
 
     /** Renderer only. smoothed energy, rounding, spread, frication, 10 ms bins. */

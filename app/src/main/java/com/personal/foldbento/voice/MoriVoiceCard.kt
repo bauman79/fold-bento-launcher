@@ -67,6 +67,13 @@ fun computeMoriMicActive(
     return isAudioRecordCapturing
 }
 
+/** 표정 풍부함 setting (0 차분, 1 보통, 2 풍부) to renderer gain. */
+fun moriRichness(level: Int): Float = when (level) {
+    0 -> 0.55f
+    2 -> 1.35f
+    else -> 1f
+}
+
 /**
  * Launcher-owned Bento widget card hosting [MoriWidget] (photo-based 2.5D OpenGL ES 3.0 portrait).
  * - Reuses the launcher's single shared [VoiceSessionController] and real PCM16 [MoriTurn] output.
@@ -105,6 +112,8 @@ fun MoriVoiceWidgetCard(
     var lastSyncOffset by remember { mutableStateOf<Int?>(null) }
     var lastMode by remember { mutableStateOf<MoriMotion.Mode?>(null) }
     var lastMic by remember { mutableStateOf<Boolean?>(null) }
+    var lastCueId by remember { mutableStateOf(voiceUi.avatarCue?.id ?: 0L) }
+    var lastExpression by remember { mutableStateOf<Triple<Int, Boolean, Boolean>?>(null) }
     var lastTurn by remember { mutableStateOf<MoriTurn?>(null) }
 
     DisposableEffect(Unit) {
@@ -196,6 +205,17 @@ fun MoriVoiceWidgetCard(
                 if (lastTurn !== desiredTurn) {
                     view.setReply(desiredTurn)
                     lastTurn = desiredTurn
+                }
+                val expression = Triple(block.moriExpressiveness, block.moriAutoGesture, block.moriIdlePlay)
+                if (lastExpression != expression) {
+                    view.setExpression(moriRichness(block.moriExpressiveness), block.moriAutoGesture, block.moriIdlePlay)
+                    lastExpression = expression
+                }
+                view.setMicLevel(if (moriMode == MoriMotion.Mode.LISTENING && isRecording) voiceUi.amplitude else 0f)
+                val cue = voiceUi.avatarCue
+                if (cue != null && cue.id != lastCueId && (!cue.withSpeech || desiredTurn != null)) {
+                    view.express(cue.emotion, cue.gesture, cue.intensity)
+                    lastCueId = cue.id
                 }
             },
             onRelease = { view ->
