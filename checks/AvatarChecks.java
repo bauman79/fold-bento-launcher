@@ -75,12 +75,25 @@ public final class AvatarChecks {
             for(int k=0;k<600;k++){
                 float[] v=m.pose(ns+=16000000L,IDLE,null,false,1);
                 for(float c:v)range&=c==c&&Math.abs(c)<=22.4f;
-                range&=v[0]>=-.2f&&v[0]<=.2f&&v[19]>=0&&v[19]<=1&&v[15]<=1&&(v[11]>=0&&v[11]<=1||v[11]>=2&&v[11]<=3);
+                range&=v[0]>=-.2f&&v[0]<=.2f&&v[19]>=0&&v[19]<=1&&(v[15]<=1||v[15]>=2&&v[15]<=3)&&(v[11]>=0&&v[11]<=1||v[11]>=2&&v[11]<=3);
             }
             back&=m.pose(ns+=16000000L,IDLE,null,false,1)[16]==0;
         }
         check(back,"every gesture starts and ends at the base pose");
         check(range,"all channels stay in range at maximum richness");
+
+        MoriActor merry=new MoriActor(new Random(3));merry.setAutoGesture(false);merry.setIdlePlay(false);merry.setRichness(1.4f);
+        MoriMotion lively=new MoriMotion(d,merry);long at=1;merry.express(MoriEmotion.LAUGH,MoriGesture.GIGGLE,1);
+        float lid=1,gap=0;float[] v1=null;for(int k=0;k<60;k++){v1=lively.pose(at+=16000000L,IDLE,null,false,1);gap=Math.max(gap,v1[16]);if(k>25)lid=Math.min(lid,v1[11]);}
+        check(lid<.01f&&gap==0&&v1[15]>2.95f,"a laugh shows the laughing portrait with relaxed upper lids");
+        merry.express(MoriEmotion.LAUGH,MoriGesture.GIGGLE,1);float cover=0;
+        for(int k=0;k<60;k++){float[] v=lively.pose(at+=16000000L,SPEAKING,null,false,1);if(k>10)cover=Math.max(cover,v[15]);}
+        check(cover<=1,"the laughing portrait never covers lip sync");
+        for(int k=0;k<40;k++)v1=lively.pose(at+=16000000L,LISTENING,null,false,1);
+        check(v1[15]>2.9f,"she laughs once the joke has been told");
+        MoriActor awe=new MoriActor(new Random(3));awe.setRichness(1.4f);awe.express(MoriEmotion.SURPRISED,MoriGesture.BIG_EYES,1);
+        MoriMotion start=new MoriMotion(d,awe);at=1;float wide=0;for(int k=0;k<120;k++)wide=Math.max(wide,start.pose(at+=16000000L,IDLE,null,false,1)[14]);
+        check(wide<=.5f,"surprise widens the eyes only moderately");
 
         MoriActor calm=new MoriActor(new Random(3));MoriMotion still=new MoriMotion(d,calm);long ns=1;float moved=0;
         calm.express(MoriEmotion.NEUTRAL,MoriGesture.HEAD_SHAKE,1);

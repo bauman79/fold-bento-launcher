@@ -43,11 +43,11 @@ public enum MoriGesture {
             case EYE_ROLL_PLAYFUL: e=hump(t,.2f,.8f)*k;
                 out[GAZE_X]+=7f*(float)-cos(PI*t)*e;out[GAZE_Y]-=4.6f*(float)sin(PI*t)*e;out[TILT]-=.035f*e;out[RAISE]+=.20f*e;break;
             case WINK: e=hump(t,.34f,.62f);out[WINKED]+=e;out[SMILE]+=.25f*e*k;out[TILT]+=.030f*e*k;break;
-            case BIG_EYES: e=hump(t,.16f,.62f)*k;out[WIDE]+=.85f*e;out[RAISE]+=.55f*e;out[PITCH]-=.018f*e;break;
+            case BIG_EYES: e=hump(t,.16f,.62f)*k;out[WIDE]+=.28f*e;out[RAISE]+=.30f*e;out[PITCH]-=.018f*e;break;
             case SIGH: e=hump(t,.35f,.45f)*k;out[BREATH]+=1.1f*e;out[LIFT]+=4f*e;
                 e=hump(t,.6f,.8f)*k;out[PITCH]+=.045f*e;out[BLINK]+=.55f*e;break;
             case GIGGLE: e=hump(t,.15f,.65f)*k;out[LIFT]+=4.5f*(float)abs(sin(PI*5*t))*e;out[PITCH]+=.022f*wave(t,4)*e;
-                out[SMILE]+=.45f*e;out[CHEEK]+=.45f*e;out[BLINK]+=.25f*e;break;
+                break;
             case LOOK_AROUND: e=hump(t,.15f,.85f)*k;out[YAW]+=.100f*wave(t,1)*e;out[GAZE_X]+=6f*wave(t+.03f,1)*e;break;
             case YAWN: e=hump(t,.42f,.66f)*k;out[GAP]+=17f*e;out[JAW]+=8f*e;out[BLINK]+=.92f*e;out[PITCH]-=.040f*e;out[RAISE]+=.30f*e;break;
             case STRETCH: e=hump(t,.4f,.62f)*k;out[LIFT]+=13f*e;out[PITCH]-=.050f*e;out[TILT]+=.05f*wave(t,1)*e;out[BLINK]+=.6f*e;break;

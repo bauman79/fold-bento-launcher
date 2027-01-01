@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +54,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -369,17 +371,21 @@ fun LauncherCompanionLayer(
         if (voiceUi.grounding == null) groundingExpanded = false
     }
 
-    LaunchedEffect(voiceUi.sessionState, voiceUi.amplitude, activeVoiceCharacter, roster) {
+    val levelFlow = com.personal.foldbento.voice.LocalVoiceLevel.current
+    val voiceLevel = levelFlow.collectAsState()
+    LaunchedEffect(voiceUi.sessionState, levelFlow, activeVoiceCharacter, roster) {
         val speaker = activeVoiceCharacter
-        robotEngine.setVoiceReaction(
-            if (speaker == CompanionCharacter.BAUMAN_BOT) voiceUi.sessionState else VoiceSessionState.IDLE,
-            if (speaker == CompanionCharacter.BAUMAN_BOT) voiceUi.amplitude else 0f
-        )
-        catEngines.forEach { (breed, eng) ->
-            eng.setVoiceReaction(
-                if (speaker == breed) voiceUi.sessionState else VoiceSessionState.IDLE,
-                if (speaker == breed) voiceUi.amplitude else 0f
+        levelFlow.collect { level ->
+            robotEngine.setVoiceReaction(
+                if (speaker == CompanionCharacter.BAUMAN_BOT) voiceUi.sessionState else VoiceSessionState.IDLE,
+                if (speaker == CompanionCharacter.BAUMAN_BOT) level else 0f
             )
+            catEngines.forEach { (breed, eng) ->
+                eng.setVoiceReaction(
+                    if (speaker == breed) voiceUi.sessionState else VoiceSessionState.IDLE,
+                    if (speaker == breed) level else 0f
+                )
+            }
         }
     }
 
@@ -576,12 +582,11 @@ fun LauncherCompanionLayer(
                 .fillMaxSize()
                 .alpha(layerAlpha)
         ) {
-            val speakingMouthAmp = if (
-                voiceUi.sessionState == VoiceSessionState.SPEAKING ||
-                voiceUi.sessionState == VoiceSessionState.LOCAL_SPEAKING
-            ) voiceUi.amplitude else 0f
-
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val speakingMouthAmp = if (
+                    voiceUi.sessionState == VoiceSessionState.SPEAKING ||
+                    voiceUi.sessionState == VoiceSessionState.LOCAL_SPEAKING
+                ) voiceLevel.value else 0f
                 val st = buildStage()
                 // Draw all active cats first, then robot (each independently animated at 60fps!)
                 activeCats.forEach { breed ->
@@ -946,7 +951,11 @@ fun LauncherCompanionLayer(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size((7f + voiceUi.amplitude * 4f).dp)
+                                    .layout { dot, _ ->
+                                        val side = (7f + voiceLevel.value * 4f).dp.roundToPx()
+                                        val placed = dot.measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+                                        layout(side, side) { placed.place(0, 0) }
+                                    }
                                     .clip(CircleShape)
                                     .background(statusDotColor)
                             )

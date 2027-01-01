@@ -205,6 +205,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> viewModel.voiceSessionController.onCameraPermissionResult(granted) }
+
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -325,6 +329,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val cameraState by viewModel.cameraState.collectAsState()
+            LaunchedEffect(cameraState.permissionFor) {
+                if (cameraState.permissionFor != null) cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+            }
+
             FoldBentoTheme(
                 styleMode = state.styleMode,
                 matrixBackground = state.matrixBackground,
@@ -333,7 +342,8 @@ class MainActivity : ComponentActivity() {
                 cardSurfaceStyle = state.cardSurfaceStyle
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.personal.foldbento.ui.LocalMonochromeAppIcons provides state.monochromeAppIcons
+                    com.personal.foldbento.ui.LocalMonochromeAppIcons provides state.monochromeAppIcons,
+                    com.personal.foldbento.voice.LocalVoiceLevel provides viewModel.voiceLevel
                 ) {
                     LauncherRootScreen(
                     viewModel = viewModel,
@@ -432,6 +442,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         isHomeResumed.value = false
+        viewModel.lookWithCamera(null) // never keep looking once the home screen is not in front
         super.onPause()
     }
 
@@ -735,6 +746,18 @@ private fun LauncherRootScreen(
     val moriActiveTurn by viewModel.moriActiveTurn.collectAsState()
     val isAudioRecordCapturing by viewModel.isMicActivelyCapturing.collectAsState()
     val marketTicker by viewModel.marketTicker.collectAsState()
+    val cameraState by viewModel.cameraState.collectAsState()
+    val canSwitchCameraLens by viewModel.canSwitchCameraLens.collectAsState()
+    val moriCamera = com.personal.foldbento.voice.MoriCameraUi(
+        state = cameraState,
+        preview = viewModel.cameraPreview,
+        canSwitchLens = canSwitchCameraLens,
+        accepted = state.voiceSettings.cameraLookEnabled,
+        onLook = { viewModel.lookWithCamera(it) },
+        onAccept = { viewModel.acceptCameraNotice(it) },
+        onSwitchLens = { viewModel.voiceSessionController.switchCameraLens() },
+        onDismissMessage = { viewModel.voiceSessionController.dismissCameraProposal() }
+    )
     val voiceMemoryEntries by viewModel.voiceMemoryEntries.collectAsState()
     val cardGap = state.cardSpacingMode.gapDp.dp
 
@@ -1089,6 +1112,7 @@ private fun LauncherRootScreen(
                                         },
                                         onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") },
                                         onMorningBriefing = { viewModel.speakMorningBriefingNow() },
+                                        moriCamera = moriCamera.takeIf { blk.type == BlockType.MORI_VOICE_CARD },
                                         marketTickerSnapshot = marketTicker,
                                         hasMicPermission = hasMicPermission,
                                         onRequestMicPermission = onRequestMicPermission,

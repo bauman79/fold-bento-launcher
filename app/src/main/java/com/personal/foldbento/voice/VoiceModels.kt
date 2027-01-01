@@ -26,7 +26,7 @@ enum class VoiceProvider(
     ),
     OPENAI_REALTIME(
         displayName = "OpenAI GPT Realtime",
-        defaultModel = "gpt-realtime",
+        defaultModel = "gpt-realtime-2.1",
         supportedVoices = listOf("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"),
         defaultVoice = "marin",
         inputSampleRateHz = 24_000,
@@ -162,7 +162,8 @@ data class VoiceSettings(
     val webSearchEnabled: Boolean = false,          // Default OFF: opt-in live web search (Spec Section 6)
     val webSearchNoticeAck: Boolean = false,        // Tracks one-time external search & cost notice
     val defaultWeatherRegion: String = "서울",       // Default weather region for get_weather
-    val conversationMemoryEnabled: Boolean = true,  // On-device 30-day conversation memory (auto-pruned at 30 days)
+    val conversationMemoryEnabled: Boolean = true,  // On-device long-term memory; only the user deletes it
+    val cameraLookEnabled: Boolean = false,         // Default OFF: turned on after the user accepts the camera notice
     val idleTimeoutSec: Int = 15,
     val maxSessionSec: Int = 300,
     val outputGain: Float = 1.25f,                  // Clean loudspeaker gain (1.0f=normal, 1.25f=clear, 1.6f=loud)
@@ -179,7 +180,9 @@ data class VoiceSettings(
 
     fun activeModel(): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> geminiModel.ifBlank { VoiceProvider.GEMINI_LIVE.defaultModel }
-        VoiceProvider.OPENAI_REALTIME -> openAiModel.ifBlank { VoiceProvider.OPENAI_REALTIME.defaultModel }
+        VoiceProvider.OPENAI_REALTIME -> openAiModel
+            .takeUnless { it.isBlank() || it == "gpt-realtime" } // retired by OpenAI on 2027-01-20, still in saved settings
+            ?: VoiceProvider.OPENAI_REALTIME.defaultModel
         VoiceProvider.LOCAL_GEMMA -> localModelName.ifBlank { VoiceProvider.LOCAL_GEMMA.defaultModel }
     }
 }
@@ -305,7 +308,8 @@ object VoiceSystemPromptBuilder {
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
         avatarPersona: Boolean = false,
-        avatarSituation: String = ""
+        avatarSituation: String = "",
+        cameraEnabled: Boolean = false
     ): String {
         val safeName = characterName.trim().ifBlank { "동반자" }
         val safePersonality = personalityNote.trim().take(160)
@@ -343,9 +347,11 @@ object VoiceSystemPromptBuilder {
 
         val memoryClause = if (memoryEnabled) {
             val memContext = if (memorySummaryBlock.isNotBlank()) {
-                "\n[최근 30일 이내 기기 내 대화 기억 — 자연스럽게 맥락을 이어가되 개인정보를 외부 검색어에 넣지 말 것]\n$memorySummaryBlock"
+                "\n[기기에 저장된 장기 기억 — 자연스럽게 맥락을 이어가되 개인정보를 외부 검색어에 넣지 말 것]\n$memorySummaryBlock"
             } else ""
-            "사용자가 '기억 지워줘', '대화 기록 삭제해줘', '방금 내용 잊어줘', '기억 몇 개 남아있어?'처럼 대화 기억 관리·삭제를 요청하면 반드시 manage_memory 도구를 호출해 처리하고 짧게 확인해 준다.$memContext"
+            "사용자가 '기억 지워줘', '대화 기록 삭제해줘', '방금 내용 잊어줘', '기억 몇 개 남아있어?'처럼 대화 기억 관리·삭제를 요청하면 반드시 manage_memory 도구를 호출해 처리하고 짧게 확인해 준다. " +
+                "기억은 사용자가 지워 달라고 할 때만 지운다. 이름·취향·가족·목표·약속처럼 오래 기억할 사실을 사용자가 직접 말하거나 기억해 달라고 하면 remember로 한 문장 저장한다. " +
+                "비밀번호·계좌·카드·주민번호와 일정 도구로 읽은 내용은 저장하지 않는다. 예전 이야기를 물었는데 아래 기억에 없으면 지어내지 말고 search로 먼저 찾는다.$memContext"
         } else {
             ""
         }
@@ -357,7 +363,7 @@ object VoiceSystemPromptBuilder {
 
         return "너는 사용자의 홈 화면에 사는 ${if (avatarPersona) "친구" else "동반자"} '$safeName'이다. " +
             "${tonePreset.promptRule}$personalityClause " +
-            (if (avatarPersona) AvatarPersona.cloudClause(avatarSituation) + " " else "") +
+            (if (avatarPersona) AvatarPersona.cloudClause(avatarSituation, cameraEnabled) + " " else "") +
             (if (avatarPersona) {
                 "잡담은 실제 친구처럼 한두 문장씩 주고받고, 정보를 물으면 결론부터 2~3문장으로 말한 뒤 더 궁금해하면 이어 간다. "
             } else {

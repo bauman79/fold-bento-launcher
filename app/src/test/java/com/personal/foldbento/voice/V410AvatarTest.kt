@@ -103,7 +103,7 @@ class V410AvatarTest {
         )
         val friend = prompt(true)
         assertTrue(friend.contains("친구 '모리'") && friend.contains("상황문"))
-        assertTrue(friend.contains("AI 친구라고 솔직히") && friend.contains("카메라가 없어"))
+        assertTrue(friend.contains("AI 친구라고 솔직히") && friend.contains("카메라가 꺼져 있어"))
         assertFalse(friend.contains("답은 결론부터 2~3문장 이내로"))
         val plain = prompt(false)
         assertTrue(plain.contains("동반자 '모리'") && plain.contains("답은 결론부터 2~3문장 이내로"))

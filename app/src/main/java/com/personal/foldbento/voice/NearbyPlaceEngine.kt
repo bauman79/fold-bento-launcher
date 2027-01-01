@@ -178,6 +178,7 @@ class NearbyPlaceQueryEngine(
         return NearbyPlaceToolResult(status = "ok", popup = popup, payloadJson = payload)
     }
 
+    @android.annotation.SuppressLint("MissingPermission") // checked just below, and a refusal is caught
     private fun resolveCurrentRegionName(): String? {
         locationResolverOverride?.let { return it() }
         val ctx = context ?: return null

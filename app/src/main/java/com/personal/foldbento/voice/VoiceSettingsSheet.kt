@@ -851,7 +851,7 @@ fun VoiceSettingsBottomSheet(
                     }
 
                     VoiceSettingsTab.MEMORY_PRIVACY -> {
-                        // 30-Day On-Device Conversation Memory
+                        // Long-term On-Device Conversation Memory
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -867,8 +867,8 @@ fun VoiceSettingsBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("대화 메모리 (30일 자동 삭제)", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text("기기 내부에만 저장 · 백업 제외 · 음성 삭제 지원", color = colors.muted, fontSize = 11.sp)
+                                    Text("장기 기억 (직접 지울 때만 삭제)", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("이 폰에만 저장 · 앱 삭제나 폰 교체 시 사라짐 · \"기억해 줘\", \"그거 잊어줘\"", color = colors.muted, fontSize = 11.sp)
                                 }
                                 Switch(
                                     checked = settings.conversationMemoryEnabled,
@@ -887,12 +887,26 @@ fun VoiceSettingsBottomSheet(
                                     )
                                 }
                                 if (showMemoryList) {
+                                    var memoryQuery by remember { mutableStateOf("") }
+                                    var shownCount by remember(memoryQuery) { mutableStateOf(20) }
+                                    OutlinedTextField(
+                                        value = memoryQuery,
+                                        onValueChange = { memoryQuery = it },
+                                        label = { Text("기억 찾기", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    val matches = remember(memoryEntries, memoryQuery) {
+                                        val q = memoryQuery.trim()
+                                        if (q.isEmpty()) memoryEntries
+                                        else memoryEntries.filter { it.userText.contains(q, true) || it.assistantText.contains(q, true) }
+                                    }
                                     val fmt = remember {
-                                        java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm")
+                                        java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
                                             .withZone(java.time.ZoneId.of("Asia/Seoul"))
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        memoryEntries.take(20).forEach { entry ->
+                                        matches.take(shownCount).forEach { entry ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -906,13 +920,13 @@ fun VoiceSettingsBottomSheet(
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     val ts = fmt.format(java.time.Instant.ofEpochMilli(entry.createdAtMillis))
                                                     Text(
-                                                        text = if (entry.pinned) "📌 고정 · $ts" else ts,
+                                                        text = if (entry.fact) "📌 기억할 것 · $ts" else if (entry.pinned) "📌 고정 · $ts" else ts,
                                                         color = if (entry.pinned) colors.accent else colors.muted,
                                                         fontSize = 9.5.sp,
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                     if (entry.userText.isNotBlank()) {
-                                                        Text("Q: ${entry.userText}", color = colors.ink, fontSize = 11.sp, maxLines = 1)
+                                                        Text(if (entry.fact) entry.userText else "Q: ${entry.userText}", color = colors.ink, fontSize = 11.sp, maxLines = 2)
                                                     }
                                                     if (entry.assistantText.isNotBlank()) {
                                                         Text("A: ${entry.assistantText}", color = colors.muted, fontSize = 10.5.sp, maxLines = 2)
@@ -928,20 +942,50 @@ fun VoiceSettingsBottomSheet(
                                                 ) { Text("삭제", fontSize = 10.sp, color = Color(0xFFEF4444)) }
                                             }
                                         }
+                                        if (matches.size > shownCount) {
+                                            OutlinedButton(onClick = { shownCount += 50 }, modifier = Modifier.fillMaxWidth()) {
+                                                Text("더 보기 (${matches.size - shownCount}건 남음)", fontSize = 11.sp)
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            var confirmClear by remember(memoryCount) { mutableStateOf(false) }
                             OutlinedButton(
-                                onClick = onClearConversationMemory,
+                                onClick = { if (confirmClear) onClearConversationMemory() else confirmClear = true },
                                 enabled = memoryCount > 0,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = if (memoryCount > 0) "저장된 대화 기억 모두 삭제 (${memoryCount}건)" else "저장된 대화 기억 없음",
+                                    text = if (confirmClear) "한 번 더 누르면 ${memoryCount}건이 영구 삭제됩니다" else if (memoryCount > 0) "저장된 대화 기억 모두 삭제 (${memoryCount}건)" else "저장된 대화 기억 없음",
                                     fontSize = 11.sp,
                                     color = if (memoryCount > 0) Color(0xFFEF4444) else colors.muted
                                 )
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cardBg)
+                                .border(1.dp, if (settings.cameraLookEnabled) colors.accent else borderCol, RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("모리 카메라 보기", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "켜면 \"나 봐줘\", \"이거 봐줘\"로 카메라가 열리고, 보는 동안 사진이 AI 서버로 전송됩니다. 폰에는 저장하지 않습니다. 로컬 AI는 지원하지 않습니다.",
+                                    color = colors.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            Switch(
+                                checked = settings.cameraLookEnabled,
+                                onCheckedChange = { on -> onUpdateSettings { it.copy(cameraLookEnabled = on) } }
+                            )
                         }
 
                         // Key Storage & Credential Deletion

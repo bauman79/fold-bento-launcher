@@ -259,9 +259,32 @@ vec3 shade(Point f,P p){
  return col*f.light;
 }
 
+// The laughing portrait of face.png (second row, middle), registered to the base portrait on hair, forehead and nose.
+// The whole face changes at once: borrowed eyes or a borrowed mouth alone would look like another person.
+vec3 laughing(float x,float y){
+ float X=.48812*x+.00710*y+518.935,Y=-.00141*x+.48960*y+518.617;
+ vec3 c=E(X,Y),around=(E(X-1.,Y)+E(X+1.,Y)+E(X,Y-1.)+E(X,Y+1.))*.25;
+ return (c+.45*(c-around))*vec3(.990,.985,.960);
+}
+float eyeWindow(float x,float y,float X,float Y){return (1.-s(44.,64.,abs(x-X)))*(1.-s(24.,42.,abs(y-Y)));}
+
 void main(){
  vec2 h=view.xy+vec2(gl_FragCoord.x,view.z*4./3.-gl_FragCoord.y)*936./view.z;
  P p=P(state[0],state[1],state[2],state[3],state[4],state[5],state[6],state[7],state[8],state[9],state[10],state[11],state[12],state[13],state[14],state[15],state[16],state[17],state[18],state[19],state[20],state[21],state[22],state[23],state[24],state[25]);
+ // 2..3 on the cheek channel is the laughing face; 0..1 stays the ordinary cheek.
+ float laugh=p.cheek>1.5?min1(p.cheek-2.):0.;
+ if(p.cheek>1.5)p.cheek=p.smile*.9;
  Point f=mapHead(h.x,h.y,p);
- frag=vec4(shade(f,p)*(1./255.),1.);
+ vec3 col=shade(f,p);
+ if(laugh>0.){
+  P still=p;still.smile=0.;still.cheek=0.;still.raise=0.;still.browDelta=0.;still.wide=0.;
+  Point k=mapHead(h.x,h.y,still);
+  float amount=laugh*(1.-s(.72,1.,length(vec2((k.x-533.)/250.,(k.y-525.)/262.))));
+  // A blink is still drawn by gaze().
+  float lid=p.blink>1.5?min1(p.blink-2.):p.blink,eyes=eyeWindow(k.x,k.y,627.,422.);
+  if(p.blink<=1.5)eyes=max(eyes,eyeWindow(k.x,k.y,428.,428.));
+  amount*=1.-s(0.,.35,lid)*eyes;
+  if(amount>0.)col=mx(col,laughing(k.x,k.y)*k.light,amount);
+ }
+ frag=vec4(col*(1./255.),1.);
 }

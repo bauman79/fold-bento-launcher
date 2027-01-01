@@ -16,7 +16,7 @@ import org.junit.Test
 
 class V400SuiteTest {
 
-    private class FakeMemoryStore : BaseConversationMemoryStore(retentionDays = 30L, maxStoredEntries = 5) {
+    private class FakeMemoryStore : BaseConversationMemoryStore() {
         private var items = listOf<ConversationMemoryEntry>()
         override fun readRawEntries(): List<ConversationMemoryEntry> = items
         override fun writeRawEntries(entries: List<ConversationMemoryEntry>) {
@@ -25,26 +25,24 @@ class V400SuiteTest {
     }
 
     @Test
-    fun `pinned conversation memories survive 30 day expiry and can be toggled or deleted`() {
+    fun `conversation memories survive without pinning and can be pinned or deleted`() {
         val store = FakeMemoryStore()
         val day0 = 1_700_000_000_000L
-        val day45 = day0 + 45L * 86_400_000L
 
         store.recordTurn("계좌번호 기억해줘", "알겠어 기억할게", nowMillis = day0)
         store.recordTurn("오늘 점심 뭐먹지", "김치찌개 추천해", nowMillis = day0 + 1000L)
 
-        val initial = store.listValidMemories(nowMillis = day0 + 2000L)
+        val initial = store.listMemories()
         assertEquals(2, initial.size)
         val pinnedTarget = initial.first { it.userText.contains("계좌") }
         assertTrue(store.togglePin(pinnedTarget.id))
 
-        val after45Days = store.listValidMemories(nowMillis = day45)
-        assertEquals(1, after45Days.size)
-        assertEquals(pinnedTarget.id, after45Days.first().id)
-        assertTrue(after45Days.first().pinned)
+        val later = store.listMemories()
+        assertEquals(2, later.size)
+        assertEquals(listOf(pinnedTarget.id), later.filter { it.pinned }.map { it.id })
 
         assertTrue(store.deleteById(pinnedTarget.id))
-        assertTrue(store.listValidMemories(nowMillis = day45).isEmpty())
+        assertEquals(1, store.listMemories().size)
     }
 
     @Test

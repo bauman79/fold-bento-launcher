@@ -22,8 +22,8 @@ android {
         applicationId = "com.personal.foldbento"
         minSdk = 29
         targetSdk = 35
-        versionCode = 45
-        versionName = "4.1.0"
+        versionCode = 46
+        versionName = "4.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -116,6 +116,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
     implementation("net.ladenthin:llama-android:6.0.0")
+
+    val cameraX = "1.4.2"
+    implementation("androidx.camera:camera-core:$cameraX")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

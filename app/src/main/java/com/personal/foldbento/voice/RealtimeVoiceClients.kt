@@ -32,7 +32,8 @@ data class VoiceSessionConfig(
     val nearbyPlacesToolEnabled: Boolean = true,
     val deviceControlToolEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
-    val memoryToolEnabled: Boolean = true
+    val memoryToolEnabled: Boolean = true,
+    val cameraToolEnabled: Boolean = false
 )
 
 /**
@@ -66,6 +67,10 @@ interface RealtimeVoiceListener {
 interface RealtimeVoiceClient {
     fun connect(sessionId: Long, apiKey: String, config: VoiceSessionConfig, listener: RealtimeVoiceListener)
     fun sendAudioPcm(pcm16Bytes: ByteArray)
+    /** One camera frame. Returns false when it was dropped (not connected, or the network is behind). */
+    fun sendCameraFrame(jpeg: ByteArray): Boolean = false
+    /** The camera was turned off; [offFrame] is a picture that says so. */
+    fun endCamera(offFrame: ByteArray?) {}
     fun sendToolResult(callId: String, toolName: String, payloadJson: String, triggerModelResponse: Boolean)
     fun cancelResponse()
     fun close()
@@ -296,6 +301,25 @@ internal object VoiceToolSchemas {
                 .put("hour", JSONObject().put("type", "integer").put("description", "특정 시각 (0~23, 예: 오후 3시 -> 15)"))
         )
 
+    const val MEMORY_DESCRIPTION = "기기에 저장된 장기 기억을 찾고, 새 사실을 기억하고, 사용자가 요청한 기억만 삭제한다."
+
+    const val CAMERA_TOOL_NAME = "camera_look"
+    const val CAMERA_DESCRIPTION = "사용자가 자기 모습이나 주변을 보여 주려 할 때 카메라를 켠다. 그만 보라고 하면 끈다."
+
+    fun cameraParametersJson(): JSONObject = JSONObject()
+        .put("type", "object")
+        .put(
+            "properties",
+            JSONObject().put(
+                "facing",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("front", "back", "off")))
+                    .put("description", "front(사용자 얼굴), back(폰 반대편, 사용자가 보는 것), off(끄기)")
+            )
+        )
+        .put("required", JSONArray(listOf("facing")))
+
     fun memoryParametersJson(): JSONObject = JSONObject()
         .put("type", "object")
         .put(
@@ -305,9 +329,17 @@ internal object VoiceToolSchemas {
                     "action",
                     JSONObject()
                         .put("type", "string")
-                        .put("enum", JSONArray(listOf("clear_all", "clear_recent", "status")))
-                        .put("description", "clear_all(모든 대화 기억 삭제), clear_recent(최근 기억 1~3건 삭제), status(남은 기억 개수 확인)")
+                        .put("enum", JSONArray(listOf("remember", "search", "forget", "clear_recent", "clear_all", "status")))
+                        .put(
+                            "description",
+                            "remember(오래 기억할 사실을 text에 한 문장으로 저장), search(예전 대화 찾기), forget(query에 맞는 기억만 삭제), " +
+                                "clear_recent(방금·최근 대화 삭제), clear_all(모든 기억 삭제), status(기억 개수 확인)"
+                        )
                 )
+                .put("text", JSONObject().put("type", "string").put("description", "remember: 저장할 사실 한 문장"))
+                .put("query", JSONObject().put("type", "string").put("description", "search·forget: 찾을 핵심 낱말 1~3개"))
+                .put("date_from", JSONObject().put("type", "string").put("description", "search: 시작 날짜 YYYY-MM-DD (선택)"))
+                .put("date_to", JSONObject().put("type", "string").put("description", "search: 끝 날짜 YYYY-MM-DD (선택)"))
                 .put("count", JSONObject().put("type", "integer").put("description", "clear_recent 시 지울 최근 대화 개수 (기본 1)"))
         )
         .put("required", JSONArray(listOf("action")))
@@ -378,6 +410,16 @@ class GeminiLiveClient(
                 )
             ).toString()
         }
+
+        fun buildCameraInputJson(jpeg: ByteArray): String = JSONObject().put(
+            "realtimeInput",
+            JSONObject().put(
+                "video",
+                JSONObject()
+                    .put("mimeType", "image/jpeg")
+                    .put("data", Base64.getEncoder().encodeToString(jpeg))
+            )
+        ).toString()
 
         /**
          * Builds the official `BidiGenerateContentSetup` JSON payload (exposed for deterministic JVM unit tests!).
@@ -462,9 +504,19 @@ class GeminiLiveClient(
                 fnDecls.put(
                     JSONObject()
                         .put("name", BaseConversationMemoryStore.TOOL_NAME)
-                        .put("description", "기기에 저장된 최근 30일 대화 기억을 확인하거나 삭제(초기화)한다.")
+                        .put("description", VoiceToolSchemas.MEMORY_DESCRIPTION)
                         .put("parameters", VoiceToolSchemas.memoryParametersJson())
                 )
+            }
+            if (config.cameraToolEnabled) {
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", VoiceToolSchemas.CAMERA_TOOL_NAME)
+                        .put("description", VoiceToolSchemas.CAMERA_DESCRIPTION)
+                        .put("parameters", VoiceToolSchemas.cameraParametersJson())
+                )
+                // Frames fill the context quickly (audio + video sessions end after about two minutes without this).
+                setupObj.put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             }
             if (fnDecls.length() > 0) {
                 toolsArr.put(JSONObject().put("functionDeclarations", fnDecls))
@@ -657,6 +709,16 @@ class GeminiLiveClient(
         ws.send(buildAudioInputJson(pcm16Bytes))
     }
 
+    override fun sendCameraFrame(jpeg: ByteArray): Boolean {
+        val ws = webSocket?.takeIf { setupComplete } ?: return false
+        if (ws.queueSize() > MAX_QUEUED_BYTES_FOR_FRAME) return false
+        return ws.send(buildCameraInputJson(jpeg))
+    }
+
+    override fun endCamera(offFrame: ByteArray?) {
+        if (offFrame != null) sendCameraFrame(offFrame)
+    }
+
     override fun sendToolResult(
         callId: String,
         toolName: String,
@@ -692,14 +754,149 @@ class GeminiLiveClient(
 
 /**
  * OpenAI GPT Realtime API (WebSocket) client (Voice Spec Section 4 + Live Search Section 1 #5).
- * - Official endpoint: wss://api.openai.com/v1/realtime?model=gpt-realtime
+ * - Official endpoint: wss://api.openai.com/v1/realtime?model=... (GA session format; the beta format was retired in 2026)
  * - Supports `get_weather`, `get_schedule`, `manage_memory`, and `web_search` (via OpenAI Responses API).
  */
 class OpenAiRealtimeClient(
     private val okHttp: OkHttpClient = defaultVoiceOkHttp()
 ) : RealtimeVoiceClient {
 
+    companion object {
+        private const val RESPONSE_CREATE = """{"type":"response.create"}"""
+
+        fun buildSessionUpdateJson(config: VoiceSessionConfig): String {
+            val pcm24k = { JSONObject().put("type", "audio/pcm").put("rate", 24_000) }
+            val sessionObj = JSONObject()
+                .put("type", "realtime")
+                .put("output_modalities", JSONArray(listOf("audio")))
+                .put("instructions", config.systemInstruction)
+                .put(
+                    "audio",
+                    JSONObject()
+                        .put(
+                            "input",
+                            JSONObject()
+                                .put("format", pcm24k())
+                                // Without this the user's own words never reach subtitles, voice commands or memory.
+                                .put(
+                                    "transcription",
+                                    JSONObject().put("model", "gpt-transcribe").put("languages", JSONArray(listOf("ko")))
+                                )
+                                .put(
+                                    "turn_detection",
+                                    JSONObject().put("type", "server_vad").put("interrupt_response", true)
+                                )
+                        )
+                        .put("output", JSONObject().put("format", pcm24k()).put("voice", config.voice))
+                )
+
+            val toolsArr = JSONArray()
+            if (config.weatherToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", WeatherQueryEngine.TOOL_NAME)
+                        .put("description", "특정 지역과 날짜·시간대의 실제 현재 기온과 시간별 강수·바람 예보를 조회한다.")
+                        .put("parameters", VoiceToolSchemas.weatherParametersJson())
+                )
+            }
+            if (config.scheduleToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", ScheduleQueryEngine.TOOL_NAME)
+                        .put("description", "기기 캘린더에서 사용자의 개인 일정을 읽기 전용으로 조회한다.")
+                        .put("parameters", VoiceToolSchemas.scheduleParametersJson())
+                )
+            }
+            if (config.scheduleWriteToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
+                        .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
+                        .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
+                )
+            }
+            if (config.nearbyPlacesToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", NearbyPlaceQueryEngine.TOOL_NAME)
+                        .put("description", "현재 위치 주변 맛집·카페·식당을 검색해 홈런처 위 팝업 카드로 보여준다.")
+                        .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
+                )
+            }
+            if (config.deviceControlToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", DeviceControlEngine.TOOL_NAME)
+                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
+                        .put("parameters", DeviceControlEngine.parametersJson())
+                )
+            }
+            if (config.webSearchEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", OpenAiWebSearchRunner.TOOL_NAME)
+                        .put("description", "최신 공개 정보·공고·뉴스·정책을 공식 웹 검색으로 확인한다.")
+                        .put("parameters", VoiceToolSchemas.webSearchParametersJson())
+                )
+            }
+            if (config.memoryToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", BaseConversationMemoryStore.TOOL_NAME)
+                        .put("description", VoiceToolSchemas.MEMORY_DESCRIPTION)
+                        .put("parameters", VoiceToolSchemas.memoryParametersJson())
+                )
+            }
+            if (config.cameraToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", VoiceToolSchemas.CAMERA_TOOL_NAME)
+                        .put("description", VoiceToolSchemas.CAMERA_DESCRIPTION)
+                        .put("parameters", VoiceToolSchemas.cameraParametersJson())
+                )
+            }
+            if (toolsArr.length() > 0) {
+                sessionObj.put("tools", toolsArr)
+                sessionObj.put("tool_choice", "auto")
+            }
+
+            return JSONObject().put("type", "session.update").put("session", sessionObj).toString()
+        }
+
+        fun buildCameraItemJson(itemId: String, jpeg: ByteArray): String = JSONObject()
+            .put("type", "conversation.item.create")
+            .put(
+                "item",
+                JSONObject()
+                    .put("id", itemId)
+                    .put("type", "message")
+                    .put("role", "user")
+                    .put(
+                        "content",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("type", "input_image")
+                                .put("image_url", "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg))
+                        )
+                    )
+            ).toString()
+
+        fun buildDeleteItemJson(itemId: String): String =
+            JSONObject().put("type", "conversation.item.delete").put("item_id", itemId).toString()
+    }
+
     private var webSocket: WebSocket? = null
+    private var cameraItemId: String? = null
+    private var cameraItemSeq: Int = 0
+    private var gate = OpenAiResponseGate()
     private var activeSessionId: Long = 0L
     private var readySent: Boolean = false
     private var closedByClient: Boolean = false
@@ -714,110 +911,31 @@ class OpenAiRealtimeClient(
         activeSessionId = sessionId
         readySent = false
         closedByClient = false
+        cameraItemId = null
+        gate = OpenAiResponseGate()
 
         val req = Request.Builder()
             .url("wss://api.openai.com/v1/realtime?model=${config.model}")
             .header("Authorization", "Bearer ${apiKey.trim()}")
-            .header("OpenAI-Beta", "realtime=v1")
             .build()
 
         webSocket = okHttp.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                val sessionObj = JSONObject()
-                    .put("modalities", JSONArray(listOf("audio", "text")))
-                    .put("instructions", config.systemInstruction)
-                    .put("voice", config.voice)
-                    .put("input_audio_format", "pcm16")
-                    .put("output_audio_format", "pcm16")
-                    .put(
-                        "turn_detection",
-                        JSONObject()
-                            .put("type", "server_vad")
-                            .put("interrupt_response", true)
-                    )
-
-                val toolsArr = JSONArray()
-                if (config.weatherToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", WeatherQueryEngine.TOOL_NAME)
-                            .put("description", "특정 지역과 날짜·시간대의 실제 현재 기온과 시간별 강수·바람 예보를 조회한다.")
-                            .put("parameters", VoiceToolSchemas.weatherParametersJson())
-                    )
-                }
-                if (config.scheduleToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", ScheduleQueryEngine.TOOL_NAME)
-                            .put("description", "기기 캘린더에서 사용자의 개인 일정을 읽기 전용으로 조회한다.")
-                            .put("parameters", VoiceToolSchemas.scheduleParametersJson())
-                    )
-                }
-                if (config.scheduleWriteToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", ScheduleQueryEngine.WRITE_TOOL_NAME)
-                            .put("description", "사용자 승인 카드를 띄워 기기 구글 캘린더에 일정을 추가·수정·삭제한다.")
-                            .put("parameters", VoiceToolSchemas.manageScheduleParametersJson())
-                    )
-                }
-                if (config.nearbyPlacesToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", NearbyPlaceQueryEngine.TOOL_NAME)
-                            .put("description", "현재 위치 주변 맛집·카페·식당을 검색해 홈런처 위 팝업 카드로 보여준다.")
-                            .put("parameters", VoiceToolSchemas.nearbyPlacesParametersJson())
-                    )
-                }
-                if (config.deviceControlToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", DeviceControlEngine.TOOL_NAME)
-                            .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
-                            .put("parameters", DeviceControlEngine.parametersJson())
-                    )
-                }
-                if (config.webSearchEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", OpenAiWebSearchRunner.TOOL_NAME)
-                            .put("description", "최신 공개 정보·공고·뉴스·정책을 공식 웹 검색으로 확인한다.")
-                            .put("parameters", VoiceToolSchemas.webSearchParametersJson())
-                    )
-                }
-                if (config.memoryToolEnabled) {
-                    toolsArr.put(
-                        JSONObject()
-                            .put("type", "function")
-                            .put("name", BaseConversationMemoryStore.TOOL_NAME)
-                            .put("description", "기기에 저장된 최근 30일 대화 기억을 확인하거나 삭제(초기화)한다.")
-                            .put("parameters", VoiceToolSchemas.memoryParametersJson())
-                    )
-                }
-                if (toolsArr.length() > 0) {
-                    sessionObj.put("tools", toolsArr)
-                    sessionObj.put("tool_choice", "auto")
-                }
-
-                ws.send(JSONObject().put("type", "session.update").put("session", sessionObj).toString())
+                ws.send(buildSessionUpdateJson(config))
             }
 
-            private fun handleMessage(rawText: String) {
+            private fun handleMessage(ws: WebSocket, rawText: String) {
                 val msg = runCatching { JSONObject(rawText) }.getOrNull() ?: return
                 when (msg.optString("type", "")) {
-                    "session.created", "session.updated" -> {
+                    "session.updated" -> {
                         if (!readySent) {
                             readySent = true
                             listener.onSessionReady(sessionId)
                         }
                     }
+                    "response.created" -> gate.created()
                     "input_audio_buffer.speech_started" -> {
+                        gate.interrupted()
                         listener.onUserBargeIn(sessionId)
                     }
                     "conversation.item.input_audio_transcription.completed" -> {
@@ -837,17 +955,27 @@ class OpenAiRealtimeClient(
                         if (delta.isNotEmpty()) listener.onAssistantTranscriptDelta(sessionId, delta)
                     }
                     "response.done" -> {
-                        listener.onAssistantTurnComplete(sessionId)
+                        if (gate.done()) ws.send(RESPONSE_CREATE)
+                        // A response that only calls tools is not the end of the turn: the spoken answer follows.
+                        val response = msg.optJSONObject("response")
+                        val output = response?.optJSONArray("output")
+                        val callsTool = output != null && (0 until output.length()).any {
+                            output.optJSONObject(it)?.optString("type") == "function_call"
+                        }
+                        if (!callsTool || response?.optString("status") != "completed") listener.onAssistantTurnComplete(sessionId)
                     }
                     "response.function_call_arguments.done" -> {
                         val callId = msg.optString("call_id", "oai_call")
                         val name = msg.optString("name", "")
                         val args = msg.optString("arguments", "{}")
+                        gate.called(callId)
                         listener.onToolCall(sessionId, callId, name, args)
                     }
                     "error" -> {
                         val errObj = msg.optJSONObject("error")
                         val code = errObj?.optString("code", "").orEmpty()
+                        // Harmless: nothing was being said when the user spoke, or an old picture was already gone.
+                        if (code == "response_cancel_not_active" || code.startsWith("item_delete")) return
                         val st = when {
                             "invalid_api_key" in code || "auth" in code -> VoiceConnectionStatus.AUTH_FAILED
                             "rate_limit" in code || "quota" in code -> VoiceConnectionStatus.QUOTA_EXCEEDED
@@ -860,12 +988,12 @@ class OpenAiRealtimeClient(
 
             override fun onMessage(ws: WebSocket, text: String) {
                 if (activeSessionId != sessionId) return
-                handleMessage(text)
+                handleMessage(ws, text)
             }
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
                 if (activeSessionId != sessionId) return
-                runCatching { bytes.utf8() }.getOrNull()?.let { handleMessage(it) }
+                runCatching { bytes.utf8() }.getOrNull()?.let { handleMessage(ws, it) }
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
@@ -901,6 +1029,22 @@ class OpenAiRealtimeClient(
         ws.send(JSONObject().put("type", "input_audio_buffer.append").put("audio", b64).toString())
     }
 
+    /** Images stay in the conversation and are billed again every turn, so only the newest one is kept. */
+    override fun sendCameraFrame(jpeg: ByteArray): Boolean = synchronized(this) {
+        val ws = webSocket?.takeIf { readySent } ?: return false
+        if (ws.queueSize() > MAX_QUEUED_BYTES_FOR_FRAME) return false
+        val id = "cam_${++cameraItemSeq}"
+        if (!ws.send(buildCameraItemJson(id, jpeg))) return false
+        cameraItemId?.let { ws.send(buildDeleteItemJson(it)) }
+        cameraItemId = id
+        true
+    }
+
+    override fun endCamera(offFrame: ByteArray?) = synchronized(this) {
+        cameraItemId?.let { webSocket?.send(buildDeleteItemJson(it)) }
+        cameraItemId = null
+    }
+
     override fun sendToolResult(
         callId: String,
         toolName: String,
@@ -918,9 +1062,7 @@ class OpenAiRealtimeClient(
                     .put("output", payloadJson)
             )
         ws.send(itemCreate.toString())
-        if (triggerModelResponse) {
-            ws.send(JSONObject().put("type", "response.create").toString())
-        }
+        if (gate.answered(callId, triggerModelResponse)) ws.send(RESPONSE_CREATE)
     }
 
     override fun cancelResponse() {
@@ -934,6 +1076,39 @@ class OpenAiRealtimeClient(
         webSocket = null
     }
 }
+
+/**
+ * OpenAI allows one response at a time. Asking for the next one while the current one is still open,
+ * or once per parallel tool call, is an error, so the request waits until everything is answered.
+ */
+internal class OpenAiResponseGate {
+    private var active = false
+    private var wanted = false
+    private val openCalls = HashSet<String>()
+
+    @Synchronized fun created() { active = true }
+    @Synchronized fun called(callId: String) { openCalls.add(callId) }
+
+    /** These return true when `response.create` must be sent now. */
+    @Synchronized fun done(): Boolean { active = false; return take() }
+    @Synchronized fun answered(callId: String, speak: Boolean): Boolean {
+        if (openCalls.remove(callId) && speak) wanted = true
+        return take()
+    }
+
+    /** The user spoke: the server starts the next response by itself. */
+    @Synchronized fun interrupted() { openCalls.clear(); wanted = false }
+
+    private fun take(): Boolean {
+        if (active || !wanted || openCalls.isNotEmpty()) return false
+        wanted = false
+        active = true
+        return true
+    }
+}
+
+/** A slow network must delay pictures, never the user's voice queued behind them. */
+private const val MAX_QUEUED_BYTES_FOR_FRAME = 300_000L
 
 private fun classifyHttpFailure(httpCode: Int?): Pair<VoiceConnectionStatus, String> = when (httpCode) {
     401, 403 -> VoiceConnectionStatus.AUTH_FAILED to "인증 실패 (${httpCode}). API 키를 다시 확인해 주세요."

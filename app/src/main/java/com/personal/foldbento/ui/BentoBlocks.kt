@@ -223,6 +223,7 @@ fun BentoBlockContainer(
     onToggleMoriVoice: () -> Unit = {},
     onStopVoice: () -> Unit = {},
     onMorningBriefing: () -> Unit = {},
+    moriCamera: com.personal.foldbento.voice.MoriCameraUi? = null,
     marketTickerSnapshot: com.personal.foldbento.data.MarketTickerSnapshot = com.personal.foldbento.data.MarketTickerSnapshot(),
     hasMicPermission: Boolean = false,
     onRequestMicPermission: () -> Unit = {},
@@ -543,6 +544,7 @@ fun BentoBlockContainer(
                 onToggleVoice = onToggleMoriVoice,
                 onStopVoice = onStopVoice,
                 onMorningBriefing = onMorningBriefing,
+                camera = moriCamera,
                 onLongPressEdit = onLongPressEnterEdit,
                 modifier = cardFill
             )

@@ -36,8 +36,11 @@ import com.personal.foldbento.model.TodoItem
 import com.personal.foldbento.model.TodoSource
 import com.personal.foldbento.widget.WidgetHostManager
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -136,6 +139,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val localLlmRunner = com.personal.foldbento.voice.UnifiedLocalLlmRunner(application)
     val localSpeechRecognizer = com.personal.foldbento.voice.AndroidKoreanSpeechRecognizer(application)
     val voiceAudioEngine = com.personal.foldbento.voice.AndroidVoiceAudioEngine(application)
+    private val lookCamera = com.personal.foldbento.voice.CameraXLookCamera(application)
+
     val voiceSessionController = com.personal.foldbento.voice.VoiceSessionController(
         keyStore = voiceKeyVault,
         scheduleEngine = scheduleQueryEngine,
@@ -146,13 +151,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         deviceControlEngine = deviceControlEngine,
         localLlmRunner = localLlmRunner,
         localSpeechRecognizer = localSpeechRecognizer,
-        memoryStore = conversationMemoryStore
+        memoryStore = conversationMemoryStore,
+        lookCamera = lookCamera
     )
 
     private val _localModelImportProgress = MutableStateFlow<Float?>(null)
     val localModelImportProgress: StateFlow<Float?> = _localModelImportProgress.asStateFlow()
 
+    /** Without the sound level, which changes 25 times a second and would redraw the whole home screen. */
     val voiceUiState: StateFlow<com.personal.foldbento.voice.VoiceUiSnapshot> = voiceSessionController.uiState
+        .map { it.copy(amplitude = 0f) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.personal.foldbento.voice.VoiceUiSnapshot())
+    val voiceLevel: StateFlow<Float> = voiceSessionController.uiState
+        .map { it.amplitude }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0f)
     val voiceProviderStatuses: StateFlow<Map<com.personal.foldbento.voice.VoiceProvider, com.personal.foldbento.voice.VoiceConnectionStatus>> =
         voiceSessionController.providerStatuses
     val voiceMemoryCount: StateFlow<Int> = voiceSessionController.memoryCount
@@ -1369,6 +1381,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else if (old.provider != next.provider) {
             voiceSessionController.stopSession("provider_switched")
         }
+        if (old.cameraLookEnabled && !next.cameraLookEnabled) voiceSessionController.stopCamera()
         if (old.saveKeyOnDevice && !next.saveKeyOnDevice) {
             // Immediately wipe encrypted key file from disk when switching back to memory-only mode!
             voiceKeyVault.clearAllPersistedKeys()
@@ -1527,6 +1540,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleVoiceMute() {
         voiceSessionController.toggleMute()
+    }
+
+    val cameraState = voiceSessionController.cameraState
+    val cameraPreview = lookCamera.preview
+    val canSwitchCameraLens = lookCamera.canSwitchLens
+
+    /** The user's tap on the Mori card. [facing] null turns the camera off. */
+    fun lookWithCamera(facing: com.personal.foldbento.voice.CameraFacing?) {
+        if (facing == null) voiceSessionController.stopCamera() else voiceSessionController.lookWithCamera(facing)
+    }
+
+    /** The user accepted the notice that frames go to the AI provider. */
+    fun acceptCameraNotice(facing: com.personal.foldbento.voice.CameraFacing) {
+        updateVoiceSettings { it.copy(cameraLookEnabled = true) }
+        voiceSessionController.allowCamera()
+        voiceSessionController.lookWithCamera(facing)
     }
 
     fun stopVoiceConversation(reason: String = "manual") {

@@ -49,6 +49,7 @@ public final class MoriActor {
     boolean isMoving(){return gesture!=NONE||blinkTime>=0||!cues.isEmpty();}
 
     private float range(float a,float b){return a+(b-a)*random.nextFloat();}
+    private float laugh,sinceCue=99;
     private static float damp(float x,float to,float dt,double sec){return (float)(x+(to-x)*(1-exp(-dt/sec)));}
     private void play(MoriGesture m,float power){
         if(m==NONE||gesture!=NONE)return;
@@ -63,10 +64,13 @@ public final class MoriActor {
     void apply(float[] p,float dt,MoriMotion.Mode mode,float speech,float emphasis,boolean reduce){
         boolean speaking=mode==MoriMotion.Mode.SPEAKING;
         for(Cue c;(c=cues.poll())!=null;){
-            if(c.emotion!=null){emotion=c.emotion;emotionPower=c.power;emotionLeft=c.emotion.hold*range(.85f,1.2f);}
+            if(c.emotion!=null){sinceCue=0;emotion=c.emotion;emotionPower=c.power;emotionLeft=c.emotion.hold*range(.85f,1.2f);}
             // An explicit request replaces an automatic one once it is nearly over; never cut mid-motion.
             if(c.gesture!=NONE&&!reduce)play(c.gesture,.6f+.4f*c.power);
         }
+        sinceCue+=dt;
+        // Something funny was just said: laugh once the mouth is free.
+        if(lastMode==MoriMotion.Mode.SPEAKING&&!speaking&&emotion==MoriEmotion.LAUGH&&sinceCue<12)emotionLeft=max(emotionLeft,1.8f);
         if(mode!=lastMode){voice=quiet=heard=heardQuiet=0;idleWait=range(20,60);lastMode=mode;}
         emotionLeft-=dt;gestureGap-=dt;emphasisWait-=dt;sinceBlink+=dt;
         if(reduce){gesture=NONE;blinkTime=-1;}
@@ -96,6 +100,9 @@ public final class MoriActor {
         // A pursed or closed mouth cannot smile widely without tearing the corners.
         p[19]+=(g[SMILE]+face[MoriEmotion.SMILE])*mouth*(1-.6f*max(p[18],p[21]));
         if(!speaking){p[16]+=g[GAP];p[25]+=g[JAW];}
+        boolean laughing=!speaking&&!reduce&&p[16]<.5f&&(gesture==GIGGLE||held&&now==MoriEmotion.LAUGH&&power>.35f);
+        laugh=damp(laugh,laughing?1:0,dt,laughing?.085:speaking?.030:.14);
+        if(laugh<.01f&&!laughing)laugh=0;
 
         float lid=max(p[11],max(g[BLINK],face[MoriEmotion.LID]));
         if(blinkTime>=0){
@@ -107,8 +114,8 @@ public final class MoriActor {
         if(p[11]>.5f)sinceBlink=0;
         clamp(p,0,.20f);clamp(p,1,.15f);clamp(p,2,.17f);clamp(p,3,20);clamp(p,4,16);clamp(p,5,13);clamp(p,6,16);
         clamp(p,7,2.2f);clamp(p,9,9);clamp(p,10,5);
-        p[12]=max(-.35f,min(1f,p[12]));clamp(p,13,.7f);p[14]=max(-.1f,min(1f,p[14]));
-        p[15]=max(0,min(1f,p[15]));p[19]=max(0,min(1f,p[19]));
+        p[12]=max(-.35f,min(1f,p[12]));clamp(p,13,.7f);p[14]=max(-.1f,min(.5f,p[14]));
+        p[15]=laugh>0?2+min(1,laugh):max(0,min(1f,p[15]));p[19]=max(0,min(1f,p[19]));
         // 2..3 means "only one eye closes" (see gaze() in mori.frag); 0..1 stays the ordinary blink.
         p[11]=g[WINKED]>.001f&&lid<.3f?2+min(1,g[WINKED]):min(1,lid);
     }

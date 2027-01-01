@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +37,11 @@ import com.personal.foldbento.theme.BentoColors
 import dev.mori.b4.MoriMotion
 import dev.mori.b4.MoriTurn
 import dev.mori.b4.MoriWidget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Live 0..1 sound level. Collected only by the character that moves with it. */
+val LocalVoiceLevel = staticCompositionLocalOf<StateFlow<Float>> { MutableStateFlow(0f) }
 
 /**
  * Pure mapping from launcher's shared [VoiceSessionState] to [MoriMotion.Mode].
@@ -93,6 +99,7 @@ fun MoriVoiceWidgetCard(
     onToggleVoice: () -> Unit,
     onStopVoice: () -> Unit,
     onMorningBriefing: () -> Unit = {},
+    camera: MoriCameraUi? = null,
     onLongPressEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -146,6 +153,11 @@ fun MoriVoiceWidgetCard(
                 )
             }
     ) {
+        val voiceLevel = LocalVoiceLevel.current
+        val hearsUser = moriMode == MoriMotion.Mode.LISTENING && isRecording
+        androidx.compose.runtime.LaunchedEffect(voiceLevel, hearsUser) {
+            if (hearsUser) voiceLevel.collect { widgetRef?.setMicLevel(it) } else widgetRef?.setMicLevel(0f)
+        }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -211,7 +223,6 @@ fun MoriVoiceWidgetCard(
                     view.setExpression(moriRichness(block.moriExpressiveness), block.moriAutoGesture, block.moriIdlePlay)
                     lastExpression = expression
                 }
-                view.setMicLevel(if (moriMode == MoriMotion.Mode.LISTENING && isRecording) voiceUi.amplitude else 0f)
                 val cue = voiceUi.avatarCue
                 if (cue != null && cue.id != lastCueId && (!cue.withSpeech || desiredTurn != null)) {
                     view.express(cue.emotion, cue.gesture, cue.intensity)
@@ -242,6 +253,13 @@ fun MoriVoiceWidgetCard(
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                 )
             }
+        }
+
+        val provider = voiceUi.activeProvider
+        if (camera != null && !editMode && voiceUi.sessionState.isActive &&
+            provider != null && provider != VoiceProvider.LOCAL_GEMMA
+        ) {
+            MoriCameraOverlay(camera, provider.displayName, cardVisible = isHomeActive)
         }
 
         if (!editMode && voiceUi.sessionState.isActive) {

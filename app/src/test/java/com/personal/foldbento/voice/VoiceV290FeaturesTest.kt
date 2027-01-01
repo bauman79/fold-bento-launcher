@@ -274,44 +274,45 @@ class VoiceV290FeaturesTest {
         assertEquals("연합뉴스 속보", parsed.grounding!!.sources.first().title)
     }
 
-    // ===== 4. 30-Day On-Device Conversation Memory (Auto-Expiry, Redaction, Settings & Voice Deletion) =====
+    // ===== 4. Long-Term On-Device Conversation Memory (No Expiry, Redaction, Settings & Voice Deletion) =====
 
     @Test
-    fun conversationMemoryStore_enforces30DayExpiry_redactsSecrets_andDeletesViaSettingsOrVoice() {
+    fun conversationMemoryStore_neverExpires_redactsSecrets_andDeletesViaSettingsOrVoice() {
         val store = InMemoryConversationMemoryStore()
 
-        val oldMs = Instant.parse("2026-11-20T07:00:00Z").toEpochMilli() // 39 days old -> MUST expire
+        val oldMs = Instant.parse("2026-11-20T07:00:00Z").toEpochMilli() // 39 days old -> still kept
         val recentMs = Instant.parse("2026-12-27T07:00:00Z").toEpochMilli() // 2 days old -> kept
         val nowMs = Instant.parse("2026-12-29T07:00:00Z").toEpochMilli()
 
         store.recordTurn("오래된 대화", "39일 전 답변", nowMillis = oldMs)
         store.recordTurn("내 이름은 바우만이고 키는 sk-secret1234567890abcdef 이야", "알겠어요 바우만님", nowMillis = recentMs)
 
-        val valid = store.listValidMemories(nowMillis = nowMs)
-        assertEquals(1, valid.size)
+        val valid = store.listMemories()
+        assertEquals(2, valid.size)
 
-        val promptBlock = store.buildPromptContext(nowMillis = nowMs)
+        val promptBlock = store.buildPromptContext()
         assertTrue("Fresh memory must be injected into system prompt", promptBlock.contains("바우만"))
-        assertFalse("Expired >30-day memory must NOT appear", promptBlock.contains("오래된 대화"))
+        assertTrue("Old memory must stay", promptBlock.contains("오래된 대화"))
         assertFalse("Secrets must be scrubbed from memory", promptBlock.contains("sk-secret1234567890abcdef"))
 
         // Voice clear_recent(1) removes last turn
-        assertEquals(1, store.clearRecent(1, nowMillis = nowMs))
-        assertEquals(0, store.listValidMemories(nowMillis = nowMs).size)
+        assertEquals(1, store.clearRecent(1))
+        assertEquals(listOf("오래된 대화"), store.listMemories().map { it.userText })
+        store.clearAll()
 
         // Settings clearAll removes all turns
         store.recordTurn("메모 1", "응답 1", nowMillis = nowMs)
         store.recordTurn("메모 2", "응답 2", nowMillis = nowMs)
-        assertEquals(2, store.listValidMemories(nowMillis = nowMs).size)
+        assertEquals(2, store.listMemories().size)
         assertEquals(2, store.clearAll())
-        assertEquals(0, store.listValidMemories(nowMillis = nowMs).size)
+        assertEquals(0, store.listMemories().size)
     }
 
     @Test
     fun voiceController_voiceMemoryClearTool_andSettingsClear_workCleanly() {
         val memoryStore = InMemoryConversationMemoryStore()
         memoryStore.recordTurn("좋아하는 커피는 아메리카노", "기억해 둘게요!")
-        assertEquals(1, memoryStore.listValidMemories().size)
+        assertEquals(1, memoryStore.listMemories().size)
 
         val keyStore = InMemoryApiKeyStore().apply {
             setKey(VoiceProvider.GEMINI_LIVE, "AIzaTestKey1234567890", persistOnDevice = false)
@@ -367,10 +368,11 @@ class VoiceV290FeaturesTest {
         controller.toggleSession(settings, "검둥이")
 
         // Invoke manage_memory(clear_all) through live voice tool call!
+        capturedListener!!.onUserTranscript(activeSessionId, "기억 전부 지워 줘")
         capturedListener!!.onToolCall(activeSessionId, "call-mem-1", "manage_memory", """{"action":"clear_all"}""")
         assertTrue("manage_memory tool response must arrive", toolLatch.await(2, TimeUnit.SECONDS))
 
-        assertEquals(0, memoryStore.listValidMemories().size)
+        assertEquals(0, memoryStore.listMemories().size)
         assertEquals(0, controller.memoryCount.value)
         assertTrue(toolResponses.any { it.first == "manage_memory" && it.second.contains("모두 삭제") })
 
