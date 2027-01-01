@@ -1,0 +1,32 @@
+OK  prefetched speech does not animate a silent playback frame
+OK  accepted output drives the mouth at the playback cursor
+OK  paused
+OK  stalled cursor
+OK  trailing silence
+OK  end of playback
+OK  before first reply frame, across uint32 rollover
+OK  correct origin after rollover
+OK  unexpected head reset cancels animation only
+OK  stereo little-endian PCM, offset and partial writes
+OK  unaligned write disables only this visual tap
+probe gap=18.412306 jaw=7.1944857 tail=0.0
+OK  B4 gap and jaw have separate safe ranges
+OK  release to rest after silence
+OK  no speaking mouth in listening mode
+OK  interruption and late callback
+OK  overwritten feature cannot animate old reply
+OK  75s stream bounded queue
+OK  idle through two loops, no prerecorded lip flapping
+OK  single release ignored
+OK  exactly one second-up activation after platform pairing
+OK  second drag cannot toggle
+OK  gesture cancelled
+OK  long press
+OK  multi-pointer
+OK  editing state
+PASS 25
+OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1 / llvmpipe (LLVM 19.1.7, 256 bits)
+OK pose 0 delta 0
+OK pose 1 delta 76476
+OK pose 2 delta 93315
+PASS shader { err: [ 0, 0, 0 ], delta: 76376, mean: 155.18050130208334 }
