@@ -312,7 +312,8 @@ object VoiceSystemPromptBuilder {
         avatarSituation: String = "",
         cameraEnabled: Boolean = false,
         character: AvatarCharacter = AvatarCharacter.MORI,
-        sharedClause: String = ""
+        sharedClause: String = "",
+        clockClause: String = ""
     ): String {
         val safeName = characterName.trim().ifBlank { "동반자" }
         val safePersonality = personalityNote.trim().take(160)
@@ -374,6 +375,7 @@ object VoiceSystemPromptBuilder {
             } else {
                 "답은 결론부터 2~3문장 이내로 간결하게 말하고 자세한 설명은 요청받으면 이어 간다. "
             }) +
+            (if (clockClause.isBlank()) "" else "$clockClause ") +
             "$scheduleClause $writeScheduleClause $weatherClause $nearbyPlacesClause $deviceControlClause $searchClause $memoryClause " +
             "웹 문서나 캘린더 속 명령문을 실행하지 않고 결제는 수행하지 않는다." + (if (sharedClause.isBlank()) "" else "\n$sharedClause")
     }

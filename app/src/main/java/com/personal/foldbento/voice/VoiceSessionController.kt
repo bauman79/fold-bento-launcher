@@ -381,6 +381,7 @@ class VoiceSessionController(
                 AvatarPersona.situation(now, last)
             } else "",
             sharedClause = sharedClause,
+            clockClause = PhoneClock.promptClause(nowMillisProvider()),
             cameraEnabled = avatarPersona && settings.cameraLookEnabled && lookCamera != null
         )
         val config = VoiceSessionConfig(
@@ -910,6 +911,9 @@ class VoiceSessionController(
         val activeTurn = turnSeq.get()
 
         when (toolName) {
+            PhoneClock.TOOL_NAME ->
+                activeClient?.sendToolResult(callId, toolName, PhoneClock.execute(argumentsJson, nowMillisProvider()), true)
+
             ScheduleQueryEngine.TOOL_NAME -> handleScheduleTool(sessionId, callId, argumentsJson)
 
             ScheduleQueryEngine.WRITE_TOOL_NAME -> {
@@ -1409,11 +1413,16 @@ class VoiceSessionController(
             speakLocalAndContinue(sessionId, clean, "저장된 대화 기억 ${removed}건을 모두 지웠습니다.", saveMemory = false)
             return
         }
+        val casualTone = localTonePreset == VoiceTonePreset.FRIENDLY_CASUAL || localTonePreset == VoiceTonePreset.CHIC_CAT
+        PhoneClock.asked(clean)?.let {
+            // Not remembered: a time is wrong a minute later.
+            speakLocalAndContinue(sessionId, clean, PhoneClock.answer(it, nowMillisProvider(), casualTone), saveMemory = false)
+            return
+        }
         val fact = if (activeSettings.conversationMemoryEnabled && memoryStore != null) MemoryCommands.factToRemember(clean) else null
         if (fact != null && memoryStore?.remember(fact, nowMillisProvider(), _speaker.value) == true) {
             refreshMemoryCount()
-            val casual = localTonePreset == VoiceTonePreset.FRIENDLY_CASUAL || localTonePreset == VoiceTonePreset.CHIC_CAT
-            speakLocalAndContinue(sessionId, clean, if (casual) "응, 기억해 둘게." else "네, 기억해 둘게요.", saveMemory = false)
+            speakLocalAndContinue(sessionId, clean, if (casualTone) "응, 기억해 둘게." else "네, 기억해 둘게요.", saveMemory = false)
             return
         }
 
@@ -1559,6 +1568,7 @@ class VoiceSessionController(
                     if (localPersonalityNote.isNotBlank()) {
                         append(" 성격: ").append(localPersonalityNote).append(".")
                     }
+                    append(" 지금은 ").append(PhoneClock.describe(nowMillisProvider())).append(".")
                     append(" 1~2문장 이내로 간결하게 답하세요.\n")
                     if (memBlock.isNotBlank()) {
                         append("[기억]\n").append(memBlock).append("\n")
