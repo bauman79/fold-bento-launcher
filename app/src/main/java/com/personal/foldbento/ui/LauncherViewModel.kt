@@ -4,6 +4,10 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.personal.foldbento.voice.AvatarCharacter
+import com.personal.foldbento.voice.avatarName
+import com.personal.foldbento.voice.withCharacter
+import com.personal.foldbento.voice.withCharacterEverywhere
 import com.personal.foldbento.data.CalendarReader
 import com.personal.foldbento.data.GalleryManager
 import com.personal.foldbento.data.InstalledAppsRepository
@@ -1051,6 +1055,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 subtitle = "MORI B4",
                 moriMouthStrength = 1.0f,
                 moriReducedMotion = false
+            ).withCharacter(
+                _state.value.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD }?.moriCharacter ?: AvatarCharacter.MORI
             )
             BlockType.CLIPBOARD_SNIPPETS -> DashboardBlock(
                 id = UUID.randomUUID().toString(),
@@ -1139,8 +1145,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateBlock(blockId: String, transform: (DashboardBlock) -> DashboardBlock) {
+        val before = _state.value.blocks.firstOrNull { it.id == blockId }?.moriCharacter
         updateState { st ->
-            st.copy(blocks = st.blocks.map { if (it.id == blockId) transform(it) else it })
+            val blocks = st.blocks.map { if (it.id == blockId) transform(it) else it }
+            val face = blocks.firstOrNull { it.id == blockId }?.moriCharacter
+            st.copy(blocks = if (face != null && face != before) blocks.withCharacterEverywhere(face) else blocks)
+        }
+        val after = _state.value.blocks.firstOrNull { it.id == blockId }?.moriCharacter
+        if (after != before && voiceOwnedByMori) {
+            // The running talk still has the previous character's voice and words.
+            voiceOwnedByMori = false
+            voiceSessionController.stopSession("character_changed")
         }
     }
 
@@ -1545,15 +1560,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             st.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD }
         }
         val effectiveSettings = resolveEffectiveMoriVoiceSettings(st.voiceSettings, moriBlock)
-        val personaName = moriBlock?.moriPersonaName?.trim()?.ifBlank { "모리" } ?: "모리"
+        val character = moriBlock?.moriCharacter ?: AvatarCharacter.MORI
+        val personaName = moriBlock?.avatarName ?: character.defaultName
         val tonePreset = moriBlock?.moriTonePreset ?: com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE
         val personalityNote = moriBlock?.moriPersonalityNote?.trim().orEmpty()
 
         if (!voiceSessionController.isReadyForDoubleTap(effectiveSettings)) {
             val msg = if (effectiveSettings.provider == com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA) {
-                "모리에 지정된 로컬 AI 모델 파일이 연결되지 않았습니다. 음성 설정에서 모델을 선택해 주세요."
+                "${personaName} 위젯에 지정된 로컬 AI 모델 파일이 연결되지 않았습니다. 음성 설정에서 모델을 선택해 주세요."
             } else {
-                "모리에 지정된 ${effectiveSettings.provider.displayName} API 키를 음성 설정에서 먼저 등록해 주세요."
+                "${personaName} 위젯에 지정된 ${effectiveSettings.provider.displayName} API 키를 음성 설정에서 먼저 등록해 주세요."
             }
             onNeedsSetup(msg)
             return false
@@ -1568,7 +1584,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             characterName = personaName,
             tonePreset = tonePreset,
             personalityNote = personalityNote,
-            avatarPersona = true
+            avatarPersona = true,
+            character = character
         )
         voiceOwnedByMori = started
         return started
@@ -1888,7 +1905,9 @@ fun resolveEffectiveMoriVoiceSettings(
         .takeIf { it.isNotBlank() }
         ?.let { name -> com.personal.foldbento.voice.VoiceProvider.entries.firstOrNull { it.name == name } }
     val effectiveProvider = providerOverride ?: base.provider
-    val voiceOverride = block.moriVoiceOverride.trim()
+    // The user's pick, then the character's own voice, then the common setting.
+    val voiceOverride = block.moriVoiceOverride.trim().takeIf { it in effectiveProvider.supportedVoices }
+        ?: block.moriCharacter.defaultVoice(effectiveProvider)
     return base.copy(
         provider = effectiveProvider,
         geminiVoice = if (effectiveProvider == com.personal.foldbento.voice.VoiceProvider.GEMINI_LIVE && voiceOverride.isNotBlank()) {

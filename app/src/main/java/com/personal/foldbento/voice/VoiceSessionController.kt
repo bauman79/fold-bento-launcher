@@ -242,14 +242,15 @@ class VoiceSessionController(
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
-        avatarPersona: Boolean = false
+        avatarPersona: Boolean = false,
+        character: AvatarCharacter = AvatarCharacter.MORI
     ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) {
                 stopSessionInternal("user_toggle_off")
                 return false
             }
-            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona, character)
         }
     }
 
@@ -258,11 +259,12 @@ class VoiceSessionController(
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
-        avatarPersona: Boolean = false
+        avatarPersona: Boolean = false,
+        character: AvatarCharacter = AvatarCharacter.MORI
     ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) return false
-            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona, character)
         }
     }
 
@@ -271,13 +273,14 @@ class VoiceSessionController(
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
-        avatarPersona: Boolean = false
+        avatarPersona: Boolean = false,
+        character: AvatarCharacter = AvatarCharacter.MORI
     ): Boolean {
         if (!settings.enabled) return false
         val provider = settings.provider
 
         if (provider == VoiceProvider.LOCAL_GEMMA) {
-            return startLocalGemmaSession(settings, characterName, tonePreset, personalityNote, avatarPersona)
+            return startLocalGemmaSession(settings, characterName, tonePreset, personalityNote, avatarPersona, character)
         }
 
         val apiKey = keyStore.getKey(provider)
@@ -344,6 +347,7 @@ class VoiceSessionController(
             tonePreset = tonePreset,
             personalityNote = personalityNote,
             avatarPersona = avatarPersona,
+            character = character,
             avatarSituation = if (avatarPersona) {
                 val now = nowMillisProvider()
                 val last = if (settings.conversationMemoryEnabled) {
@@ -599,7 +603,7 @@ class VoiceSessionController(
             }
         }
         if (!cameraAvailable() || !activeSettings.cameraLookEnabled) {
-            return reply("camera_disabled", "카메라 보기가 꺼져 있다. 모리 카드의 카메라 버튼으로 켤 수 있다.")
+            return reply("camera_disabled", "카메라 보기가 꺼져 있다. 대화 카드의 카메라 버튼으로 켤 수 있다.")
         }
         scope.launch(ioDispatcher) {
             // The transcript of the request can arrive a moment after the tool call.
@@ -1188,6 +1192,7 @@ class VoiceSessionController(
 
     private var localUnloadJob: Job? = null
     private var localCharacterName: String = "동반자"
+    private var localCharacter = AvatarCharacter.MORI
     private var localTonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE
     private var localPersonalityNote: String = ""
 
@@ -1213,7 +1218,8 @@ class VoiceSessionController(
         characterName: String,
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
-        avatarPersona: Boolean = false
+        avatarPersona: Boolean = false,
+        character: AvatarCharacter = AvatarCharacter.MORI
     ): Boolean {
         val validation = LocalModelStorage.validateModelFile(settings.localModelPath)
         if (!validation.isValid) {
@@ -1248,6 +1254,7 @@ class VoiceSessionController(
         localUnloadJob = null
         activeSettings = settings
         localCharacterName = characterName
+        localCharacter = character
         localTonePreset = tonePreset
         localPersonalityNote = personalityNote.trim().take(120)
         resetAvatar(avatarPersona)
@@ -1490,7 +1497,7 @@ class VoiceSessionController(
                 val prompt = buildString {
                     append(if (avatarActive) "당신은 홈 화면 친구 '" else "당신은 홈 화면 동반자 '").append(localCharacterName).append("'입니다. ")
                     append(localTonePreset.promptRule)
-                    if (avatarActive) append(' ').append(AvatarPersona.localClause(lastAvatarExpression))
+                    if (avatarActive) append(' ').append(AvatarPersona.localClause(lastAvatarExpression, localCharacter))
                     if (localPersonalityNote.isNotBlank()) {
                         append(" 성격: ").append(localPersonalityNote).append(".")
                     }

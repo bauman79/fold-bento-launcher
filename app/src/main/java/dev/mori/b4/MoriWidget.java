@@ -58,6 +58,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     private volatile boolean reduced;
     private volatile float strength=1;
     private volatile int syncOffsetMs=0;
+    private String folder=MoriGl.SHARED,name="모리";
     private SurfaceTexture target;
     private Worker running;
 
@@ -125,6 +126,16 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         if(!active){resetGestures();setReply(null);showState(Mode.IDLE,false);}
         sync();
     }
+    /** Which portrait to show: an assets folder prepared like mori_b4, and the name read aloud for it. */
+    public void setCharacter(String assets,String spokenName){
+        if(disposed)return;
+        if(!spokenName.equals(name)){name=spokenName;updateLabel();}
+        if(assets.equals(folder))return;
+        folder=assets;failed=false;
+        if(running!=null){running.stop();running=null;}
+        still=null;poster.setImageDrawable(null);poster.setVisibility(VISIBLE);
+        sync();
+    }
     public void setReducedMotion(boolean value){reduced=value;}
     /** Expression settings: richness .55 calm, 1 normal, 1.35 rich. */
     public void setExpression(float richness,boolean autoGesture,boolean idlePlay){
@@ -171,7 +182,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         }
         if(mic&&mode!=Mode.LISTENING)s="● 마이크 켜짐 · "+s;
         badge.setVisibility(mode==Mode.IDLE&&!mic?GONE:VISIBLE);
-        badge.setText(s);setContentDescription("모리, "+s+", 대화 시작 또는 종료");
+        badge.setText(s);setContentDescription(name+", "+s+", 대화 시작 또는 종료");
     }
     public void dispose(){
         if(disposed)return;
@@ -194,13 +205,15 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     }
     private void loadPoster(){
         if(loadingPoster||still!=null)return;
+        final String from=folder;
         loadingPoster=true;GPU.execute(()->{
             Bitmap image=null;
-            try{image=MoriGl.decode(files,"neutral.png",2);}catch(Exception|OutOfMemoryError ignored){}
+            try{image=MoriGl.decode(files,from,"neutral",2);}catch(Exception|OutOfMemoryError ignored){}
             final Bitmap b=image;
             post(()->{
                 loadingPoster=false;
                 if(disposed||!attached){if(b!=null)b.recycle();return;}
+                if(!from.equals(folder)){if(b!=null)b.recycle();loadPoster();return;}
                 still=b;poster.setImageBitmap(b);fitPoster();
             });
         });
@@ -230,6 +243,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     private final class Worker implements Runnable {
         private final SurfaceTexture surfaceTexture;
         private final AtomicBoolean done=new AtomicBoolean();
+        private final String look=folder;
         private MoriGl gl;
         private MoriMotion motion;
         private volatile ScheduledFuture<?> pending;
@@ -244,7 +258,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         public void run(){
             if(done.get())return;
             try{
-                if(gl==null){gl=new MoriGl(files);motion=gl.init(surfaceTexture,actor);}
+                if(gl==null){gl=new MoriGl(files,look);motion=gl.init(surfaceTexture,actor);}
                 if(done.get())return;
                 Mode status=mode;long ns=System.nanoTime();
                 if(ns>=nightCheck){nightCheck=ns+60000000000L;actor.setNight(nightNow());}

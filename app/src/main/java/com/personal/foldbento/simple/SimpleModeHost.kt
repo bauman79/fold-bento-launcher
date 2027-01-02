@@ -25,7 +25,9 @@ import com.personal.foldbento.model.InstalledApp
 import com.personal.foldbento.model.LauncherState
 import com.personal.foldbento.theme.LocalBentoColors
 import com.personal.foldbento.ui.LauncherViewModel
+import com.personal.foldbento.voice.AvatarCharacter
 import com.personal.foldbento.voice.MoriCameraUi
+import com.personal.foldbento.voice.avatarName
 import com.personal.foldbento.voice.MoriVoiceWidgetCard
 import com.personal.foldbento.voice.VoiceUiSnapshot
 import dev.mori.b4.MoriTurn
@@ -111,6 +113,7 @@ internal fun SimpleModeHost(
         message = { if (!openMessages(context)) failed("메시지") },
         camera = { if (!openCamera(context)) failed("카메라") },
         mori = { go(SimplePage.MORI) },
+        friend = state.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD }?.avatarName ?: AvatarCharacter.MORI.defaultName,
         calendar = {
             if (!hasCalendarPermission) onRequestCalendarPermission()
             else {
@@ -166,6 +169,7 @@ internal fun SimpleModeHost(
         LaunchedEffect(Unit) { if (!voiceUi.sessionState.isActive) toggleTalk() }
         SimpleTalkPage(
             p = palette,
+            name = block.avatarName,
             statusText = voiceUi.errorText.ifBlank {
                 voiceUi.subtitleText.ifBlank {
                     if (voiceUi.sessionState.isActive) voiceUi.sessionState.labelKr else "얼굴을 누르면 다시 이야기할 수 있어요"

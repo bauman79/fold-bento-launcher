@@ -42,7 +42,7 @@ class VoicePreviewer(
     fun play(provider: VoiceProvider, model: String, voice: String, apiKey: String, gain: Float) {
         stop()
         val option = VoiceCatalog.of(provider).firstOrNull { it.id == voice } ?: return
-        val file = File(cacheDir, "${provider.name}_${model}_${option.id}.pcm".replace(Regex("[^A-Za-z0-9._-]"), "_"))
+        val file = File(cacheDir, "${provider.name}_${model}_${option.id}_2.pcm".replace(Regex("[^A-Za-z0-9._-]"), "_"))
         val saved = file.takeIf { it.length() > MIN_BYTES }?.let { f -> runCatching { f.readBytes() }.getOrNull() }
         if (saved == null && apiKey.isBlank()) {
             _ui.value = VoicePreviewUi(voice, message = "API 키를 먼저 등록해 주세요.")
@@ -149,7 +149,7 @@ class VoicePreviewer(
     }
 
     companion object {
-        const val SAMPLE = "안녕하세요, 모리예요. 오늘 하루는 어땠어요? 편하게 이야기해 주세요."
+        const val SAMPLE = "안녕하세요, 반가워요. 오늘 하루는 어땠어요? 편하게 이야기해 주세요."
         private const val CHUNK_BYTES = 4_800
         private const val MIN_BYTES = 24_000
     }

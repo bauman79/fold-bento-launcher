@@ -24,10 +24,16 @@ final class MoriGl {
     private Surface window;
     private boolean initialized, current;
     private int program,controls,view;
-    private final int[] textures=new int[3];
+    private final int[] textures=new int[5];
     private final int[] size=new int[2];
     private final AssetManager files;
-    MoriGl(AssetManager files){this.files=files;}
+    private final String folder;
+    /** Motion, vertex shader and fragment shader are shared; only pictures and measured proportions differ. */
+    static final String SHARED="mori_b4";
+    MoriGl(AssetManager files,String folder){this.files=files;this.folder=folder;}
+    private static String art(String folder,String name){
+        return folder+"/"+name+(folder.equals(SHARED)&&!name.equals("mood")?".png":".webp");
+    }
     private static void expect(boolean condition,String what){
         if(!condition)throw new IllegalStateException("Mori B4: "+what);
     }
@@ -37,18 +43,18 @@ final class MoriGl {
         if(status[0]!=GL_TRUE)throw new IllegalStateException("Mori B4 compile: "+glGetShaderInfoLog(s));
         return s;
     }
-    private byte[] data(String name)throws IOException{
-        try(InputStream in=files.open("mori_b4/"+name)){
+    private byte[] data(String path)throws IOException{
+        try(InputStream in=files.open(path)){
             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
             byte[] block=new byte[8192];int n;
             while((n=in.read(block))!=-1)out.write(block,0,n);
             return out.toByteArray();
         }
     }
-    static Bitmap decode(AssetManager files,String name,int scale)throws IOException{
+    static Bitmap decode(AssetManager files,String folder,String name,int scale)throws IOException{
         BitmapFactory.Options opt=new BitmapFactory.Options();
         opt.inScaled=false;opt.inSampleSize=scale;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;
-        try(InputStream in=files.open("mori_b4/"+name)){
+        try(InputStream in=files.open(art(folder,name))){
             Bitmap img=BitmapFactory.decodeStream(in,null,opt);
             if(img==null)throw new IOException("B4 texture");
             return img;
@@ -71,34 +77,47 @@ final class MoriGl {
         expect(surface!=EGL14.EGL_NO_SURFACE,"window");
         current=EGL14.eglMakeCurrent(display,surface,surface,context);expect(current,"bind");
         glGetIntegerv(GL_MAX_TEXTURE_SIZE,nums,0);expect(nums[0]>=1536,"texture size");
-        int vertex=shader(GL_VERTEX_SHADER,new String(data("mori.vert"),"UTF-8"));
-        int frag=shader(GL_FRAGMENT_SHADER,new String(data("mori.frag"),"UTF-8"));
+        int vertex=shader(GL_VERTEX_SHADER,new String(data(SHARED+"/mori.vert"),"UTF-8"));
+        String source=new String(data(SHARED+"/mori.frag"),"UTF-8");
+        // The shader keeps each character's measured face behind one switch, so a fix reaches every character.
+        if(!folder.equals(SHARED))source=source.replaceFirst("\n","\n#define DOYUN\n");
+        int frag=shader(GL_FRAGMENT_SHADER,source);
         program=glCreateProgram();glAttachShader(program,vertex);glAttachShader(program,frag);
         glLinkProgram(program);glGetProgramiv(program,GL_LINK_STATUS,nums,0);
         expect(nums[0]==GL_TRUE,"link: "+glGetProgramInfoLog(program));
         glDeleteShader(vertex);glDeleteShader(frag);glUseProgram(program);
         view=glGetUniformLocation(program,"view");controls=glGetUniformLocation(program,"state[0]");
         expect(view>=0&&controls>=0,"uniforms");
-        glGenTextures(3,textures,0);
-        String[] labels={"base","ex","srcLip"},names={"neutral.png","face.png","lips.png"};
+        glGenTextures(5,textures,0);
+        String[] labels={"base","ex","srcLip","mood","path"},names={"neutral","face","lips","mood"};
         glPixelStorei(GL_UNPACK_ALIGNMENT,1);
-        for(int i=0;i<3;i++){
-            Bitmap image=decode(files,names[i],1);
+        for(int i=0;i<4;i++){
+            Bitmap image=decode(files,folder,names[i],1);
             try{
-                expect(image.getWidth()==(i==0?1031:1536)&&image.getHeight()==(i==0?1526:1024),"image dimensions");
-                glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,textures[i]);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                expect(image.getWidth()==(i==0?1031:1536)&&image.getHeight()==(i==0?1526:i==3?640:1024),"image dimensions");
+                bind(i);
                 // Top row first, as in B4's browser renderer. Do NOT flip this texture.
                 GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
                 glUniform1i(glGetUniformLocation(program,labels[i]),i);
                 expect(glGetError()==GL_NO_ERROR,"texture upload");
             }finally{image.recycle();}
         }
+        // How far each skin point travels to the three expression portraits: half floats, x and y.
+        byte[] way=data(folder+"/mood.f16");expect(way.length==384*160*4,"expression path");
+        java.nio.ByteBuffer path=java.nio.ByteBuffer.allocateDirect(way.length).order(java.nio.ByteOrder.nativeOrder());
+        path.put(way).position(0);
+        bind(4);glTexImage2D(GL_TEXTURE_2D,0,GL_RG16F,384,160,0,GL_RG,GL_HALF_FLOAT,path);
+        glUniform1i(glGetUniformLocation(program,labels[4]),4);
+        expect(glGetError()==GL_NO_ERROR,"expression path upload");
         glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
-        return new MoriMotion(data("motion.f32"),actor);
+        return new MoriMotion(data(SHARED+"/motion.f32"),actor);
+    }
+    private void bind(int i){
+        glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,textures[i]);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     }
     void draw(float[] values){
         expect(EGL14.eglQuerySurface(display,surface,EGL14.EGL_WIDTH,size,0)
@@ -119,7 +138,7 @@ final class MoriGl {
     void release(){
         if(initialized){
             if(current){
-                glDeleteTextures(3,textures,0);if(program!=0)glDeleteProgram(program);
+                glDeleteTextures(5,textures,0);if(program!=0)glDeleteProgram(program);
                 EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
             }
             if(surface!=EGL14.EGL_NO_SURFACE)EGL14.eglDestroySurface(display,surface);

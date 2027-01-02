@@ -319,6 +319,9 @@ data class DashboardBlock(
     val moriExpressiveness: Int = 1,       // 0 calm, 1 normal, 2 rich
     val moriAutoGesture: Boolean = true,
     val moriIdlePlay: Boolean = true,
+    val moriCharacter: com.personal.foldbento.voice.AvatarCharacter = com.personal.foldbento.voice.AvatarCharacter.MORI,
+    /** Names, tones and voices of the characters that are not on the widget now. */
+    val moriProfiles: Map<com.personal.foldbento.voice.AvatarCharacter, com.personal.foldbento.voice.AvatarProfile> = emptyMap(),
     val moriPersonaName: String = "모리",
     val moriTonePreset: com.personal.foldbento.voice.VoiceTonePreset = com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE,
     val moriPersonalityNote: String = "",

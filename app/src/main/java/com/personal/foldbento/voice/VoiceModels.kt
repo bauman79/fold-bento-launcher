@@ -309,7 +309,8 @@ object VoiceSystemPromptBuilder {
         personalityNote: String = "",
         avatarPersona: Boolean = false,
         avatarSituation: String = "",
-        cameraEnabled: Boolean = false
+        cameraEnabled: Boolean = false,
+        character: AvatarCharacter = AvatarCharacter.MORI
     ): String {
         val safeName = characterName.trim().ifBlank { "동반자" }
         val safePersonality = personalityNote.trim().take(160)
@@ -363,7 +364,7 @@ object VoiceSystemPromptBuilder {
 
         return "너는 사용자의 홈 화면에 사는 ${if (avatarPersona) "친구" else "동반자"} '$safeName'이다. " +
             "${tonePreset.promptRule}$personalityClause " +
-            (if (avatarPersona) AvatarPersona.cloudClause(avatarSituation, cameraEnabled) + " " else "") +
+            (if (avatarPersona) AvatarPersona.cloudClause(avatarSituation, cameraEnabled, character) + " " else "") +
             (if (avatarPersona) {
                 "잡담은 실제 친구처럼 한두 문장씩 주고받고, 정보를 물으면 결론부터 2~3문장으로 말한 뒤 더 궁금해하면 이어 간다. "
             } else {

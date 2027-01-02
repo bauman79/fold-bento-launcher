@@ -75,7 +75,7 @@ public final class AvatarChecks {
             for(int k=0;k<600;k++){
                 float[] v=m.pose(ns+=16000000L,IDLE,null,false,1);
                 for(float c:v)range&=c==c&&Math.abs(c)<=22.4f;
-                range&=v[0]>=-.2f&&v[0]<=.2f&&v[19]>=0&&v[19]<=1&&(v[15]<=1||v[15]>=2&&v[15]<=3)&&(v[11]>=0&&v[11]<=1||v[11]>=2&&v[11]<=3);
+                range&=v[0]>=-.2f&&v[0]<=.2f&&v[19]>=0&&v[19]<=1&&(v[15]<=1||v[15]>=2&&v[15]<=3||v[15]>=4&&v[15]<=5)&&(v[11]>=0&&v[11]<=1||v[11]>=2&&v[11]<=3);
             }
             back&=m.pose(ns+=16000000L,IDLE,null,false,1)[16]==0;
         }
@@ -91,6 +91,15 @@ public final class AvatarChecks {
         check(cover<=1,"the laughing portrait never covers lip sync");
         for(int k=0;k<40;k++)v1=lively.pose(at+=16000000L,LISTENING,null,false,1);
         check(v1[15]>2.9f,"she laughs once the joke has been told");
+        MoriActor kind=new MoriActor(new Random(3));kind.setAutoGesture(false);kind.setIdlePlay(false);MoriMotion care=new MoriMotion(d,kind);at=1;
+        kind.express(MoriEmotion.EMPATHY,MoriGesture.NONE,1);boolean smooth=true;float prev=4;
+        for(int k=0;k<90;k++){v1=care.pose(at+=16000000L,IDLE,null,false,1);smooth&=v1[15]>=prev-1e-4f&&v1[15]-prev<(k==0?.13f:.08f);prev=v1[15];}
+        check(smooth&&v1[15]>4.6f&&v1[15]<=4.86f,"empathy eases into the worried face and never at full strength");
+        for(int k=0;k<1100;k++)v1=care.pose(at+=16000000L,IDLE,null,false,1);
+        check(v1[15]<1,"the worried face goes away by itself");
+        kind.express(MoriEmotion.LAUGH,MoriGesture.NONE,1);boolean fast=false;
+        for(int k=0;k<12;k++){care.pose(at+=16000000L,IDLE,null,false,1);fast|=kind.isMoving();}
+        check(fast,"a changing face is drawn at full frame rate");
         MoriActor awe=new MoriActor(new Random(3));awe.setRichness(1.4f);awe.express(MoriEmotion.SURPRISED,MoriGesture.BIG_EYES,1);
         MoriMotion start=new MoriMotion(d,awe);at=1;float wide=0;for(int k=0;k<120;k++)wide=Math.max(wide,start.pose(at+=16000000L,IDLE,null,false,1)[14]);
         check(wide<=.5f,"surprise widens the eyes only moderately");

@@ -49,7 +49,8 @@ fun VoicePicker(
     onPreview: (String) -> Unit,
     onStop: () -> Unit,
     onApply: (String) -> Unit,
-    inheritedVoice: String? = null
+    inheritedVoice: String? = null,
+    inheritedLabel: String = "공통 설정"
 ) {
     val colors = LocalBentoColors.current
     val voices = VoiceCatalog.of(provider)
@@ -111,6 +112,6 @@ fun VoicePicker(
                 contentAlignment = Alignment.Center
             ) { Text("$picked 목소리로 적용", color = colors.accentFg, fontSize = 14.5.sp, fontWeight = FontWeight.Bold) }
         }
-        if (inheritedVoice != null && selected.isNotBlank()) Chip("공통 설정 목소리로 되돌리기 ($inheritedVoice)", false, Modifier.fillMaxWidth()) { onApply("") }
+        if (inheritedVoice != null && selected.isNotBlank()) Chip("$inheritedLabel 목소리로 되돌리기 ($inheritedVoice)", false, Modifier.fillMaxWidth()) { onApply("") }
     }
 }

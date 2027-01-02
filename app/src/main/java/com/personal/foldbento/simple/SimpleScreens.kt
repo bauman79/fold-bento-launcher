@@ -146,6 +146,7 @@ internal class SimpleActions(
     val message: () -> Unit = {},
     val camera: () -> Unit = {},
     val mori: () -> Unit = {},
+    val friend: String = "모리",
     /** Opens the calendar, or asks for access to it. */
     val calendar: () -> Unit = {},
     val playPause: () -> Unit = {},
@@ -289,7 +290,7 @@ private fun DayDock(p: SimplePalette, a: SimpleActions) = Row(
     IconTap(Icons.Outlined.ChatBubbleOutline, "메시지", a.message)
     IconTap(Icons.Outlined.Apps, "앱서랍 열기", a.drawer, tint = p.accentInk, box = 64.dp, size = 30.dp, back = p.accent)
     IconTap(Icons.Outlined.PhotoCamera, "카메라", a.camera)
-    IconTap(Icons.Outlined.SentimentSatisfiedAlt, "모리와 대화", a.mori)
+    IconTap(Icons.Outlined.SentimentSatisfiedAlt, "${a.friend} 대화", a.mori)
 }
 
 @Composable
@@ -494,7 +495,7 @@ private fun PieceDock(p: SimplePalette, a: SimpleActions, modifier: Modifier) = 
 ) {
     IconTap(Icons.Outlined.Phone, "전화", a.phone)
     IconTap(Icons.Outlined.ChatBubbleOutline, "메시지", a.message)
-    IconTap(Icons.Outlined.SentimentSatisfiedAlt, "모리와 대화", a.mori, tint = p.accent, size = 30.dp)
+    IconTap(Icons.Outlined.SentimentSatisfiedAlt, "${a.friend} 대화", a.mori, tint = p.accent, size = 30.dp)
     IconTap(Icons.Outlined.PhotoCamera, "카메라", a.camera)
     IconTap(Icons.Outlined.Apps, "앱서랍 열기", a.drawer)
 }
@@ -547,7 +548,7 @@ private fun BatteryPill(ui: SimpleUi, back: Color, ink: Color, modifier: Modifie
 private fun MoriCall(a: SimpleActions, modifier: Modifier) = Box(
     modifier.height(52.dp).clip(CircleShape).clickable(onClick = a.mori),
     contentAlignment = Alignment.Center
-) { T("모리에게 말 걸기", 16.sp, weight = FontWeight.Medium) }
+) { T("${a.friend}에게 말 걸기", 16.sp, weight = FontWeight.Medium) }
 
 /** Time and title of the next entry, or why there is none. */
 private fun nextLines(ui: SimpleUi): Pair<String, String> {
@@ -696,7 +697,7 @@ private fun SayReply(p: SimplePalette, a: SimpleActions, modifier: Modifier) = R
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
     Icon(Icons.Outlined.SentimentSatisfiedAlt, null, Modifier.size(26.dp))
-    T("모리에게 대답하기", 16.sp, weight = FontWeight.Bold)
+    T("${a.friend}에게 대답하기", 16.sp, weight = FontWeight.Bold)
 }
 
 @Composable

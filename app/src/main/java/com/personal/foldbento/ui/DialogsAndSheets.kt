@@ -102,6 +102,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.personal.foldbento.voice.avatarName
+import com.personal.foldbento.voice.withCharacter
+import androidx.compose.runtime.key
 import com.personal.foldbento.companion.CompanionPreviewThumbnail
 import com.personal.foldbento.data.KoreaCities
 import com.personal.foldbento.data.KoreanSearchUtil
@@ -593,7 +596,7 @@ fun AddBlockBottomSheet(
             }
 
             val options = listOf(
-                Triple(BlockType.MORI_VOICE_CARD, Icons.Rounded.RecordVoiceOver, "모리 · 음성 대화 (NEW)" to "2.5D 실사 인물 음성 위젯 · 두 번 톡톡으로 홈에서 음성 대화 · 1탭 아침 브리핑"),
+                Triple(BlockType.MORI_VOICE_CARD, Icons.Rounded.RecordVoiceOver, "모리 · 도윤 · 음성 대화 (NEW)" to "두 인물 중 고르는 2.5D 실사 음성 위젯 · 두 번 톡톡으로 홈에서 음성 대화 · 1탭 아침 브리핑"),
                 Triple(BlockType.CLIPBOARD_SNIPPETS, Icons.Rounded.ContentCopy, "자주 쓰는 문구 · 원탭 복사 (NEW)" to "계좌번호·집 주소·이메일을 매트릭스 버튼으로 1탭 복사 (마스킹 지원)"),
                 Triple(BlockType.MARKET_TICKER, Icons.Rounded.CurrencyExchange, "환율 · 시세 미니 티커 (NEW)" to "달러·엔화·유로 환율 & BTC 시세를 무료 실시간 매트릭스 숫자로 표시"),
                 Triple(BlockType.VOICE_MEMO_CARD, Icons.Rounded.Mic, "음성 → 즉시 메모 (NEW)" to "마이크 1탭으로 말하면 바로 텍스트 메모 저장 · 할일 변환 지원"),
@@ -885,7 +888,7 @@ fun BlockEditorBottomSheet(
                 BlockType.PROJECT_TRACKER -> Icons.Rounded.TaskAlt to "Bauman 프로젝트 진행률"
                 BlockType.UP_NEXT_TIMELINE -> Icons.Rounded.Schedule to "Bauman 다음 일정 · 타임라인"
                 BlockType.METRIC_COUNTER -> Icons.Rounded.DonutLarge to "Bauman 목표 카운터 · 게이지"
-                BlockType.MORI_VOICE_CARD -> Icons.Rounded.RecordVoiceOver to "모리 · 음성 대화"
+                BlockType.MORI_VOICE_CARD -> Icons.Rounded.RecordVoiceOver to "${block.avatarName} · 음성 대화"
                 BlockType.CLIPBOARD_SNIPPETS -> Icons.Rounded.ContentCopy to "자주 쓰는 문구 · 원탭 복사"
                 BlockType.MARKET_TICKER -> Icons.Rounded.CurrencyExchange to "환율 · 시세 미니 티커"
                 BlockType.VOICE_MEMO_CARD -> Icons.Rounded.Mic to "음성 → 즉시 메모"
@@ -2456,14 +2459,19 @@ private fun BlockEditorExtendedTypeContent(
                 }
 
                 BlockType.MORI_VOICE_CARD -> {
+                    Text("캐릭터", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    com.personal.foldbento.voice.AvatarCharacterPicker(
+                        selected = block.moriCharacter,
+                        onSelect = { if (it != block.moriCharacter) { onStopPreview(); onUpdateBlock(block.withCharacter(it)) } }
+                    )
                     Text(
-                        text = "모리 카드 안을 두 번 톡톡하면 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
+                        text = "이름·말투·성격·목소리는 캐릭터마다 따로 기억합니다. 카드 안을 두 번 톡톡하면 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
                         color = colors.muted,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp
                     )
 
-                    Text("모리 AI 연결 방식 (캐릭터와 분리 가능)", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("AI 연결 방식", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     val providerOptions = listOf(
                         "" to "기본 따름",
                         "GEMINI_LIVE" to "Gemini",
@@ -2504,23 +2512,25 @@ private fun BlockEditorExtendedTypeContent(
                     val moriProvider = com.personal.foldbento.voice.VoiceProvider.entries
                         .firstOrNull { it.name == block.moriProviderOverride } ?: voiceSettings.provider
                     if (!moriProvider.isLocalOnDevice) {
-                        Text("모리 목소리", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        com.personal.foldbento.voice.VoicePicker(
+                        Text("${block.avatarName} 목소리", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        val ownVoice = block.moriCharacter.defaultVoice(moriProvider)
+                        key(block.moriCharacter) { com.personal.foldbento.voice.VoicePicker(
                             provider = moriProvider,
                             selected = block.moriVoiceOverride.takeIf { it in moriProvider.supportedVoices }.orEmpty(),
                             preview = voicePreview,
                             onPreview = { onPreviewVoice(moriProvider, it) },
                             onStop = onStopPreview,
                             onApply = { onUpdateBlock(block.copy(moriVoiceOverride = it)) },
-                            inheritedVoice = voiceSettings.copy(provider = moriProvider).activeVoice()
-                        )
+                            inheritedVoice = ownVoice.ifBlank { voiceSettings.copy(provider = moriProvider).activeVoice() },
+                            inheritedLabel = if (ownVoice.isBlank()) "공통 설정" else "기본"
+                        ) }
                     }
 
                     OutlinedTextField(
                         value = block.moriPersonaName,
                         onValueChange = { onUpdateBlock(block.copy(moriPersonaName = it.take(20))) },
                         label = { Text("아바타 이름", fontSize = 12.sp) },
-                        placeholder = { Text("모리", fontSize = 12.sp) },
+                        placeholder = { Text(block.moriCharacter.defaultName, fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

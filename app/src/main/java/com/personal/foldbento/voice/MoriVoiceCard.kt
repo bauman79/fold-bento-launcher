@@ -130,7 +130,7 @@ fun MoriVoiceWidgetCard(
         }
     }
 
-    val a11yActionLabel = if (voiceUi.sessionState.isActive) "모리 대화 종료" else "모리 대화 시작"
+    val a11yActionLabel = if (voiceUi.sessionState.isActive) "${block.avatarName} 대화 종료" else "${block.avatarName} 대화 시작"
     val cardShape = RoundedCornerShape(colors.cardRadius)
 
     Box(
@@ -162,6 +162,7 @@ fun MoriVoiceWidgetCard(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 MoriWidget(ctx).apply {
+                    setCharacter(block.moriCharacter.assets, block.avatarName)
                     setActions(object : MoriWidget.Actions {
                         override fun onConversationToggle() {
                             latestToggle()
@@ -188,6 +189,7 @@ fun MoriVoiceWidgetCard(
                 }
             },
             update = { view ->
+                view.setCharacter(block.moriCharacter.assets, block.avatarName)
                 if (lastActive != isHomeActive) {
                     view.setHomeActive(isHomeActive)
                     lastActive = isHomeActive

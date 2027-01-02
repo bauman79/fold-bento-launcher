@@ -259,8 +259,8 @@ fun VoiceSettingsBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("홈 빈 곳 두 번 탭으로 모리 대화 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("기본 꺼짐 · 모리 위젯이 보이는 홈 페이지의 빈 공간에서만 동작", color = colors.muted, fontSize = 10.sp)
+                                    Text("홈 빈 곳 두 번 탭으로 아바타 대화 (선택)", color = colors.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("기본 꺼짐 · 아바타 위젯이 보이는 홈 페이지의 빈 공간에서만 동작", color = colors.muted, fontSize = 10.sp)
                                 }
                                 Switch(
                                     checked = settings.moriEmptyHomeDoubleTap,
@@ -490,7 +490,7 @@ fun VoiceSettingsBottomSheet(
                         ) {
                             Text("로봇 · 고양이 말투 및 성격", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                text = "모리 아바타의 AI(온라인/로컬)·이름·말투는 모리 위젯 편집에서 따로 설정할 수 있습니다.",
+                                text = "아바타의 AI(온라인/로컬)·이름·말투는 아바타 위젯 편집에서 따로 설정할 수 있습니다.",
                                 color = colors.muted,
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
@@ -965,7 +965,7 @@ fun VoiceSettingsBottomSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("모리 카메라 보기", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("아바타 카메라 보기", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "켜면 \"나 봐줘\", \"이거 봐줘\"로 카메라가 열리고, 보는 동안 사진이 AI 서버로 전송됩니다. 폰에는 저장하지 않습니다. 로컬 AI는 지원하지 않습니다.",
                                     color = colors.muted,

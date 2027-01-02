@@ -46,10 +46,13 @@ public final class MoriActor {
         cues.add(new Cue(e,m==null?NONE:m,Float.isNaN(power)?1:max(.2f,min(1f,power))));
     }
     /** True while a short movement needs full frame rate. */
-    boolean isMoving(){return gesture!=NONE||blinkTime>=0||!cues.isEmpty();}
+    boolean isMoving(){return gesture!=NONE||blinkTime>=0||changing||!cues.isEmpty();}
 
     private float range(float a,float b){return a+(b-a)*random.nextFloat();}
-    private float laugh,sinceCue=99;
+    private float laugh,worry,sinceCue=99;
+    /** A whole face is on its way in or out; at the idle frame rate that would look jerky. */
+    private boolean changing;
+    private float smileBefore;
     private static float damp(float x,float to,float dt,double sec){return (float)(x+(to-x)*(1-exp(-dt/sec)));}
     private void play(MoriGesture m,float power){
         if(m==NONE||gesture!=NONE)return;
@@ -104,9 +107,16 @@ public final class MoriActor {
             // A rounded yawn: lips draw in and cover the teeth.
             p[18]=max(p[18],g[PURSE]);p[17]-=3.2f*g[PURSE];p[22]*=1-min(1,1.5f*g[PURSE]);
         }
+        float laughed=laugh,worried=worry,smiled=smileBefore;
         boolean laughing=!speaking&&!reduce&&p[16]<.5f&&(gesture==GIGGLE||held&&now==MoriEmotion.LAUGH&&power>.35f);
-        laugh=damp(laugh,laughing?1:0,dt,laughing?.085:speaking?.030:.14);
+        laugh=damp(laugh,laughing?1:0,dt,laughing?.12:speaking?.030:.20);
         if(laugh<.01f&&!laughing)laugh=0;
+        // Worry may stay while speaking: only brows and cheeks show it, the mouth belongs to the lip sync.
+        boolean worrying=!reduce&&laugh==0&&held&&now==MoriEmotion.EMPATHY;
+        worry=damp(worry,worrying?min(.85f,.85f*power):0,dt,worrying?.24:laugh>0?.05:.45);
+        if(worry<.01f&&!worrying)worry=0;
+        smileBefore=face[MoriEmotion.SMILE];
+        changing=abs(laugh-laughed)+abs(worry-worried)+abs(smileBefore-smiled)>.15f*dt;
 
         // Eyes never rest half closed: a drowsy lid only lowers a little, anything deeper is a passing movement.
         float lid=max(p[11],max(g[BLINK],min(.28f,face[MoriEmotion.LID])));
@@ -120,7 +130,8 @@ public final class MoriActor {
         clamp(p,0,.20f);clamp(p,1,.15f);clamp(p,2,.17f);clamp(p,3,20);clamp(p,4,16);clamp(p,5,13);clamp(p,6,16);
         clamp(p,7,2.2f);clamp(p,9,9);clamp(p,10,5);
         p[12]=max(-.35f,min(1f,p[12]));clamp(p,13,.7f);p[14]=max(-.1f,min(.5f,p[14]));
-        p[15]=laugh>0?2+min(1,laugh):max(0,min(1f,p[15]));p[19]=max(0,min(1f,p[19]));
+        p[15]=laugh>0?2+min(1,laugh):worry>0?4+min(1,worry):max(0,min(1f,p[15]));p[19]=max(0,min(1f,p[19]));
+        // Channel 15: 0..1 ordinary cheek, 2..3 laughing face, 4..5 worried face.
         // 2..3 means "only one eye closes" (see gaze() in mori.frag); 0..1 stays the ordinary blink.
         p[11]=g[WINKED]>.001f&&lid<.3f?2+min(1,g[WINKED]):min(1,lid);
     }

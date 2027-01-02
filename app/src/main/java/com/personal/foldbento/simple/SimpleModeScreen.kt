@@ -216,7 +216,7 @@ internal fun SimpleModeScreen(
                 onLaunch = onLaunchApp, onAppInfo = onAppInfo,
                 onPicker = { onPage(SimplePage.PICKER) }, onLeave = onLeave, onClose = { onPage(SimplePage.HOME) }
             )
-            SimplePage.PICKER -> SimplePicker(settings, foldMode, ui, onChoose, onLeave) { onPage(SimplePage.HOME) }
+            SimplePage.PICKER -> SimplePicker(settings, foldMode, ui, actions.friend, onChoose, onLeave) { onPage(SimplePage.HOME) }
             SimplePage.MORI -> talk(palette)
         }
     }
@@ -330,6 +330,7 @@ internal fun SimplePicker(
     current: SimpleModeSettings,
     foldMode: FoldMode,
     ui: SimpleUi,
+    friend: String,
     onChoose: (SimpleModeSettings) -> Unit,
     onLeave: () -> Unit,
     onClose: () -> Unit
@@ -349,7 +350,7 @@ internal fun SimplePicker(
                 val ratio = if (foldMode == FoldMode.MAIN) 1.15f else 390f / 844f
                 val h = minOf(maxHeight, maxWidth / ratio)
                 SimpleHome(
-                    style, alt, foldMode, ui, remember { SimpleActions() },
+                    style, alt, foldMode, ui, remember(friend) { SimpleActions(friend = friend) },
                     Modifier.size(h * ratio, h).clip(RoundedCornerShape(26.dp)).clearAndSetSemantics { },
                     preview = true
                 )
@@ -386,6 +387,7 @@ private fun Choice(text: String, on: Boolean, modifier: Modifier, onClick: () ->
 @Composable
 internal fun SimpleTalkPage(
     p: SimplePalette,
+    name: String,
     statusText: String,
     pending: PendingCalendarMutation?,
     places: NearbyPlacesPopup?,
@@ -402,7 +404,7 @@ internal fun SimpleTalkPage(
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("모리", color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text(name, color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                 CloseTap(p.ink, "대화 끝내고 닫기", onClose)
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

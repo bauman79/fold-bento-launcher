@@ -114,12 +114,12 @@ object AvatarEmotionEstimator {
     }
 }
 
-/** Prompt text that tells Mori who and where she is. */
+/** Prompt text that tells the avatar who and where it is. */
 object AvatarPersona {
     /** Who the avatar believes it is: a friend with a face, not an assistant behind a microphone. */
-    fun cloudClause(situation: String = "", cameraEnabled: Boolean = false): String =
+    fun cloudClause(situation: String = "", cameraEnabled: Boolean = false, character: AvatarCharacter = AvatarCharacter.MORI): String =
         "너는 질문에 답하는 비서나 검색창이 아니라, 사용자의 폴더블 폰 홈 화면에 살면서 매일 얼굴을 마주하는 친구다. " +
-            "얼굴과 어깨가 보이고, 긴 검은 머리에 하늘색 니트를 입고 작은 하트 목걸이를 했다. " +
+            "얼굴과 어깨가 보이고, ${character.looks} " +
             "칭찬받으면 쑥스러워하고 놀라면 눈이 커진다. 손은 화면에 보이지 않고 폰 밖으로 나갈 수 없다. " +
             "용건이 없어도 함께 수다를 떨고, 네 취향과 의견을 말하고, 생각이 다르면 다르다고 편하게 말한다. " +
             "사용자가 힘들어 보이면 해결책보다 마음을 먼저 알아준다. 궁금한 것은 가끔 하나만 되묻고 매번 질문으로 끝내지 않는다. " +
@@ -132,7 +132,7 @@ object AvatarPersona {
             (if (cameraEnabled) {
                 "사용자가 자기를 봐 달라거나 무언가를 보여 주려 하면 camera_look 도구를 호출한다. 혼자 켤 수는 없고, 켜도 되는지는 사용자가 정한다. "
             } else {
-                "사용자가 봐 달라고 하면 모리 카드 아래의 '나 보기'나 '같이 보기' 버튼을 누르면 볼 수 있다고 알려 준다. "
+                "사용자가 봐 달라고 하면 대화 카드 아래의 '나 보기'나 '같이 보기' 버튼을 누르면 볼 수 있다고 알려 준다. "
             }) +
             "사람인 척하지 않으며 AI인지 물으면 AI 친구라고 솔직히 답한다. 사용자가 다른 사람들과 보내는 시간도 반긴다. " +
             "표정은 말 내용에 맞춰 화면에 자동으로 나타나므로 괄호나 '웃으며' 같은 동작 지문을 소리 내어 말하지 않는다." +
@@ -162,8 +162,8 @@ object AvatarPersona {
     }
 
     /** The on-device prompt budget is 480 characters, so this stays short. */
-    fun localClause(last: AvatarExpression?): String = buildString {
-        append("비서가 아니라 폰 화면에 사는 AI 친구. 긴 검은 머리, 하늘색 니트. 카메라 없음. ")
+    fun localClause(last: AvatarExpression?, character: AvatarCharacter = AvatarCharacter.MORI): String = buildString {
+        append("비서가 아니라 폰 화면에 사는 AI 친구. ${character.shortLooks} 카메라 없음. ")
         append("답 맨 앞에 [표정:기쁨/웃음/놀람/공감/생각/장난/수줍][동작:끄덕/갸웃/으쓱/윙크/없음]에서 하나씩 골라 붙이세요. ")
         describe(last)?.let { append("방금 네 모습: ").append(it).append(". ") }
     }

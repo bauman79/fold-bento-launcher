@@ -112,7 +112,7 @@ fun MoriCameraOverlay(camera: MoriCameraUi, providerName: String, cardVisible: B
                     val w: Dp = cardWidth * .3f
                     Image(
                         bitmap = picture.asImageBitmap(),
-                        contentDescription = "모리에게 보이는 화면",
+                        contentDescription = "AI에게 보이는 화면",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(w, w * 1.2f).clip(RoundedCornerShape(12.dp))
                             .border(1.dp, Color.White.copy(alpha = .6f), RoundedCornerShape(12.dp))
@@ -143,7 +143,7 @@ fun MoriCameraOverlay(camera: MoriCameraUi, providerName: String, cardVisible: B
     notice?.let { target ->
         AlertDialog(
             onDismissRequest = { notice = null },
-            title = { Text("모리에게 카메라를 보여 줄까요?") },
+            title = { Text("카메라로 보여 줄까요?") },
             text = {
                 Text(
                     "켜져 있는 동안 말할 때 약 1초에 한 장씩 사진이 $providerName 서버로 전송됩니다. " +
