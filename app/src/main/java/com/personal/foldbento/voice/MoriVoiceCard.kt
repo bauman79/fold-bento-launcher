@@ -288,7 +288,7 @@ private fun CardButton(label: String, modifier: Modifier, onClick: () -> Unit) =
     contentAlignment = Alignment.TopStart
 ) {
     Text(
-        label, color = Color.White, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        label, color = Color.White, fontSize = 13.5.sp, lineHeight = 17.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier.clip(CircleShape).background(Color(0xB81B2936)).padding(horizontal = 10.dp, vertical = 5.dp)
     )
 }

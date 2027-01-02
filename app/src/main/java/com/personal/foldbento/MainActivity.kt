@@ -70,6 +70,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,6 +119,7 @@ import com.personal.foldbento.data.WeatherSnapshot
 import com.personal.foldbento.model.BlockType
 import com.personal.foldbento.model.DashboardBlock
 import com.personal.foldbento.model.FoldMode
+import com.personal.foldbento.model.on
 import com.personal.foldbento.model.StyleMode
 import com.personal.foldbento.theme.FoldBentoTheme
 import com.personal.foldbento.simple.SimpleModeHost
@@ -806,24 +810,35 @@ private fun LauncherRootScreen(
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
 
-    val tabs = state.tabs
+    // The folded and unfolded screens each have their own tabs.
+    val tabs = remember(state.tabs, foldMode) { state.tabs.on(foldMode) }
+    LaunchedEffect(foldMode) { viewModel.onFoldShown(foldMode) }
     val initialIdx = remember(tabs, activeTabId) {
         tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
     }
-    val pagerState = rememberPagerState(initialPage = initialIdx, pageCount = { tabs.size })
+    // Page numbers mean different tabs on the two screens, so each screen starts from the open tab.
+    val pagerState = androidx.compose.runtime.key(foldMode) { rememberPagerState(initialPage = initialIdx, pageCount = { tabs.size }) }
 
-    LaunchedEffect(pagerState.currentPage, tabs) {
+    LaunchedEffect(pagerState, pagerState.currentPage) {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
-        val currentTab = tabs.getOrNull(pagerState.currentPage)
-        if (currentTab != null && currentTab.id != activeTabId) {
-            viewModel.selectTab(currentTab.id)
+    }
+
+    // The pager reports a tab only when it has moved and come to rest: pages it passes on the way, and
+    // the same page after a change to the tabs, must not replace the tab that was asked for.
+    val shownTabs by rememberUpdatedState(tabs)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collect { page ->
+            shownTabs.getOrNull(page)?.let { viewModel.selectTab(it.id) }
         }
     }
 
-    LaunchedEffect(activeTabId, tabs.size) {
+    LaunchedEffect(pagerState, activeTabId, tabs) {
         val targetIdx = tabs.indexOfFirst { it.id == activeTabId }
-        if (targetIdx in tabs.indices && targetIdx != pagerState.currentPage) {
+        if (targetIdx < 0) {
+            // The open tab is not on this screen.
+            tabs.getOrNull(pagerState.currentPage)?.let { viewModel.selectTab(it.id) }
+        } else if (targetIdx != pagerState.currentPage) {
             pagerState.animateScrollToPage(targetIdx)
         }
     }
@@ -961,7 +976,7 @@ private fun LauncherRootScreen(
                             Text(
                                 text = "누르면 선택 · 길게 눌러 이동",
                                 color = colors.darkCardFg,
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -982,7 +997,7 @@ private fun LauncherRootScreen(
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Rounded.Undo, "되돌리기", tint = colors.darkCardFg, modifier = Modifier.size(14.dp))
-                                        Text("되돌리기", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("되돌리기", color = colors.darkCardFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 Box(
@@ -991,14 +1006,14 @@ private fun LauncherRootScreen(
                                         .background(colors.accent)
                                         .clickable { showAddSheet = true }
                                         .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) { Text("+ 추가", color = colors.accentFg, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text("+ 추가", color = colors.accentFg, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(11.dp))
                                         .background(colors.darkCardFg.copy(alpha = 0.16f))
                                         .clickable { viewModel.toggleEditMode(false) }
                                         .padding(horizontal = 8.dp, vertical = 5.dp)
-                                ) { Text("완료", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                ) { Text("완료", color = colors.darkCardFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                             }
                         }
                     }
@@ -1313,8 +1328,8 @@ private fun LauncherRootScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("비어 있는 대시보드입니다", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("화면을 길게 누르거나 + 버튼을 눌러 위젯을 배치해 보세요", color = colors.muted, fontSize = 13.sp)
+                                            Text("비어 있는 대시보드입니다", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("화면을 길게 누르거나 + 버튼을 눌러 위젯을 배치해 보세요", color = colors.muted, fontSize = 15.sp)
                                         }
                                     }
                                 } else if (foldMode == FoldMode.MAIN) {
@@ -1558,7 +1573,7 @@ private fun LauncherRootScreen(
                                     Text(
                                         text = tabs[railHoveredIdx].title,
                                         color = colors.darkCardFg,
-                                        fontSize = 11.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1658,16 +1673,6 @@ private fun LauncherRootScreen(
                                             tint = if (active || isHovered) activeIconTint else inactiveIconTint,
                                             modifier = Modifier.size(21.dp)
                                         )
-                                        if (active && colors.isMatrix) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(colors.signalRed)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -1766,7 +1771,7 @@ private fun LauncherRootScreen(
                                 Text(
                                     text = tabs[dockHoveredIdx].title,
                                     color = colors.darkCardFg,
-                                    fontSize = 11.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -1860,16 +1865,6 @@ private fun LauncherRootScreen(
                                             tint = if (active || isHovered) colors.pillFg else colors.muted,
                                             modifier = Modifier.size(22.dp)
                                         )
-                                        if (active && colors.isMatrix) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(5.dp)
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(colors.signalRed)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -1983,14 +1978,14 @@ private fun LauncherRootScreen(
                             "새 버전 ${rel.tagName} 출시 · 탭하여 업데이트"
                         },
                         color = colors.darkCardFg,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                     if (!isDownloading) {
                         Text(
                             text = "✕",
                             color = colors.darkCardFg.copy(alpha = 0.7f),
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clickable { viewModel.dismissUpdateBanner() }
@@ -2032,7 +2027,7 @@ private fun LauncherRootScreen(
                             Text(
                                 text = "AI 대화 기록 · ${postChatAction.summaryText}",
                                 color = colors.darkCardFg,
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -2052,7 +2047,7 @@ private fun LauncherRootScreen(
                             ) {
                                 Text(
                                     "+ 할일",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = androidx.compose.ui.graphics.Color.White
                                 )
@@ -2066,7 +2061,7 @@ private fun LauncherRootScreen(
                             ) {
                                 Text(
                                     "+ 메모",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.darkCardFg
                                 )
@@ -2079,7 +2074,7 @@ private fun LauncherRootScreen(
                             ) {
                                 Text(
                                     "닫기",
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.darkCardFg.copy(alpha = 0.65f)
                                 )
@@ -2267,8 +2262,8 @@ private fun LauncherRootScreen(
             },
             onUnhideAllApps = { viewModel.unhideAllApps() },
             onSelectGlobalAppBoxStyle = { viewModel.setGlobalAppBoxStyle(it) },
-            onAddTab = { title, icon -> viewModel.addCustomTab(title, icon) },
-            onDeleteTab = { viewModel.deleteTab(it) },
+            onAddTab = { title, icon -> viewModel.addCustomTab(title, icon, foldMode) },
+            onDeleteTab = { viewModel.deleteTab(it, foldMode) },
             onCopyLayoutToOtherFold = { viewModel.copyTabLayoutToOtherFold(foldMode, activeTab.id) },
             onResetAulumuDefault = { viewModel.resetToAulumuDefault() },
             onExportBackup = { showBackupSave = true },

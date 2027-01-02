@@ -116,13 +116,13 @@ internal fun CollapsedWidgetTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, null, tint = colors.accent, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = if (dark) colors.darkCardFg else colors.ink, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                text = title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                text = title, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Text(text = summary, color = sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = summary, color = sub, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) trailing()
         else Icon(Icons.Rounded.ExpandMore, null, tint = sub, modifier = Modifier.size(20.dp))

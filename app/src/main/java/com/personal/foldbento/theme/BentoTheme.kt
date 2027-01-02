@@ -33,6 +33,12 @@ import com.personal.foldbento.model.MatrixBackground
 import com.personal.foldbento.model.StyleMode
 import com.personal.foldbento.model.ThemePreset
 
+/** At or below this the battery is drawn as a warning. */
+const val LOW_BATTERY_PCT = 20
+
+/** The last three days and the day itself are shown as a warning; before and after, the count is calm. */
+fun isDdayUrgent(daysLeft: Long): Boolean = daysLeft in 0L..3L
+
 data class BentoColors(
     val isDark: Boolean,
     val isMatrix: Boolean,
@@ -55,7 +61,17 @@ data class BentoColors(
     val border: Color,
     val signalRed: Color = Color(0xFFE63B32),
     val naverGreen: Color = Color(0xFF03C75A)
-)
+) {
+    // The accent colour means "now", "today", the main add button or a warning, and nothing else.
+    // Everything that only has to stand out from its card (progress, switches, play buttons) uses these.
+    /** Strong fill on a [surface] card, with [onSolid] for what is drawn on it. */
+    val solid: Color get() = ink
+    val onSolid: Color get() = if (isDark) Color(0xFF14171B) else Color.White
+    /** What is drawn on a [darkCardFg] button inside a dark card. */
+    val onDarkSolid: Color get() = Color(0xFF14171B)
+    /** Filled part of a progress bar or ring on a [surface] card. */
+    val progress: Color get() = ink.copy(alpha = 0.82f)
+}
 
 private fun paletteFor(
     styleMode: StyleMode,

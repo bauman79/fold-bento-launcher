@@ -166,4 +166,4 @@ private fun Pill(text: String, highlighted: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Label(text: String) = Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+private fun Label(text: String) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)

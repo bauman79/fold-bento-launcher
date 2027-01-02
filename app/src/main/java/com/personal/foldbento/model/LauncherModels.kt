@@ -231,8 +231,41 @@ data class DashboardTab(
     val id: String,
     val title: String,
     val iconKey: TabIconKey,
-    val isAppsDrawer: Boolean = false
+    val isAppsDrawer: Boolean = false,
+    /** The only screen this tab is on; null = on both (every tab saved before 4.6.0). */
+    val onlyOn: FoldMode? = null
+) {
+    fun isOn(foldMode: FoldMode): Boolean = onlyOn == null || onlyOn == foldMode
+}
+
+val FoldMode.screenName: String get() = if (this == FoldMode.COVER) "접은" else "펼친"
+
+val FoldMode.other: FoldMode get() = if (this == FoldMode.COVER) FoldMode.MAIN else FoldMode.COVER
+
+/** The tabs of one screen. Never empty, so a damaged file still opens. */
+fun List<DashboardTab>.on(foldMode: FoldMode): List<DashboardTab> = filter { it.isOn(foldMode) }.ifEmpty { this }
+
+/** A screen keeps the app drawer and at least one tab of its own. */
+fun LauncherState.canDeleteTab(tabId: String, foldMode: FoldMode): Boolean {
+    val shown = tabs.on(foldMode)
+    return shown.size > 2 && shown.any { it.id == tabId && !it.isAppsDrawer }
+}
+
+/** Removes the tab and its widgets from one screen; the other screen keeps its own. */
+fun LauncherState.withoutTab(tabId: String, foldMode: FoldMode): LauncherState = copy(
+    tabs = tabs.mapNotNull {
+        when {
+            it.id != tabId || !it.isOn(foldMode) -> it
+            it.onlyOn == null -> it.copy(onlyOn = foldMode.other)
+            else -> null
+        }
+    },
+    blocks = blocks.filterNot { it.tabId == tabId && it.foldMode == foldMode }
 )
+
+/** Puts a tab on [foldMode] as well, for widgets that are copied there. */
+fun LauncherState.withTabOn(tabId: String, foldMode: FoldMode): LauncherState =
+    copy(tabs = tabs.map { if (it.id == tabId && !it.isOn(foldMode)) it.copy(onlyOn = null) else it })
 
 @Serializable
 data class DashboardBlock(

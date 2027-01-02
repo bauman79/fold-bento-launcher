@@ -126,6 +126,8 @@ import com.personal.foldbento.model.DashboardTab
 import com.personal.foldbento.model.DeviceStatsStyle
 import com.personal.foldbento.model.FocusTimerStyle
 import com.personal.foldbento.model.FoldMode
+import com.personal.foldbento.model.other
+import com.personal.foldbento.model.screenName
 import com.personal.foldbento.model.FolderLayoutStyle
 import com.personal.foldbento.model.HabitDisplayStyle
 import com.personal.foldbento.model.InstalledApp
@@ -3704,7 +3706,8 @@ fun SettingsBottomSheet(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("아이콘 탭 관리 (${tabs.size}/6)", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${foldMode.screenName} 화면 탭 (${tabs.size}/6)", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("지금 보는 화면의 탭만 바뀝니다. ${foldMode.other.screenName} 화면의 탭은 그대로입니다.", color = colors.muted, fontSize = 12.sp, lineHeight = 17.sp)
                             tabs.forEach { tab ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -3757,7 +3760,7 @@ fun SettingsBottomSheet(
                         }
 
                         // Fold layout copy & hidden apps restore
-                        val copyLabel = if (foldMode == FoldMode.COVER) "현재 탭 배치를 펼침(Main)으로 복사" else "현재 탭 배치를 닫힘(Cover)으로 복사"
+                        val copyLabel = "현재 탭을 ${foldMode.other.screenName} 화면으로 복사"
                         OutlinedButton(onClick = { onCopyLayoutToOtherFold(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                             Text(copyLabel, fontSize = 12.sp)
                         }

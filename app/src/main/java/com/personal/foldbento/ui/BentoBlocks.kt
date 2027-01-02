@@ -101,6 +101,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +150,8 @@ import com.personal.foldbento.model.TodoItem
 import com.personal.foldbento.model.TodoSource
 import com.personal.foldbento.model.WeatherDisplayStyle
 import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.theme.LOW_BATTERY_PCT
+import com.personal.foldbento.theme.isDdayUrgent
 import com.personal.foldbento.widget.WidgetHostManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -643,7 +647,7 @@ fun BentoBlockContainer(
                     Text(
                         text = "↕ ${block.heightDp}dp",
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -718,7 +722,7 @@ private fun MatrixSignalDot() {
         modifier = Modifier
             .size(7.dp)
             .clip(CircleShape)
-            .background(colors.signalRed)
+            .background(colors.muted.copy(alpha = 0.55f))
     )
 }
 
@@ -734,7 +738,7 @@ private fun SmallControlChip(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -805,7 +809,7 @@ fun StyledAppIconTile(
                     Text(
                         text = app.label,
                         color = colors.ink,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -841,7 +845,7 @@ fun StyledAppIconTile(
                     Text(
                         text = app.label,
                         color = colors.ink,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -870,7 +874,7 @@ fun StyledAppIconTile(
                     Text(
                         text = tagPrefix,
                         color = colors.muted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                     Spacer(Modifier.height(4.dp))
@@ -881,7 +885,7 @@ fun StyledAppIconTile(
                     Text(
                         text = app.label,
                         color = colors.ink,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -999,7 +1003,7 @@ private fun WeatherBentoCard(
                 Text(
                     text = if (colors.isMatrix) "WTH // $locTag" else locTag,
                     color = colors.muted,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                     maxLines = 1,
@@ -1008,8 +1012,8 @@ private fun WeatherBentoCard(
             }
             Text(
                 text = if (useCurrentLoc && !hasLocationPermission) "권한 필요" else snap.conditionTech,
-                color = thermalColor,
-                fontSize = 10.sp,
+                color = if (useCurrentLoc && !hasLocationPermission) colors.ink else colors.muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1030,7 +1034,7 @@ private fun WeatherBentoCard(
                 Text(
                     text = "탭해 위치 권한 허용",
                     color = colors.ink,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1063,15 +1067,15 @@ private fun WeatherBentoCard(
                     Text(
                         text = snap.conditionKr,
                         color = colors.ink,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "H ${snap.highC}°" + (if (isHalfWidth && LocalDensity.current.fontScale > 1.15f) "\n" else " · ") + "L ${snap.lowC}°",
+                        text = "H ${snap.highC}°" + (if (isHalfWidth) "\n" else " · ") + "L ${snap.lowC}°",
                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        lineHeight = 14.sp,
+                        lineHeight = 16.sp,
                         color = colors.muted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -1229,7 +1233,7 @@ private fun ClockDateWidgetCard(
             if (isHalfWidth) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (colors.isMatrix) MatrixSignalDot()
-                    Text(dateTech, color = colors.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(dateTech, color = colors.muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -1239,7 +1243,7 @@ private fun ClockDateWidgetCard(
                     fontWeight = FontWeight.Black,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                 )
-                Text("$dateKr · PWR $batteryPct%", color = colors.muted, fontSize = 11.sp)
+                Text("$dateKr · PWR $batteryPct%", color = colors.muted, fontSize = 13.sp)
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1255,37 +1259,40 @@ private fun ClockDateWidgetCard(
                             Text(
                                 text = block.title.ifBlank { if (colors.isMatrix) "BAUMAN // BOARD-01" else "TODAY" },
                                 color = colors.muted,
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                                 letterSpacing = 0.6.sp
                             )
                         }
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = dateTech,
-                                color = colors.ink,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-0.5).sp
-                            )
-                            Text(
-                                text = timeStr,
-                                color = if (colors.isMatrix) colors.signalRed else colors.accent,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
+                        // One text, so a narrow card breaks between the date and the time and its height still counts.
+                        Text(
+                            text = androidx.compose.ui.text.buildAnnotatedString {
+                                withStyle(SpanStyle(fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)) {
+                                    append(dateTech.replace(' ', '\u00A0'))
+                                }
+                                append(' ')
+                                withStyle(
+                                    SpanStyle(
+                                        color = if (colors.isMatrix) colors.signalRed else colors.accent,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                ) { append(timeStr) }
+                            },
+                            color = colors.ink,
+                            fontSize = 24.sp,
+                            lineHeight = 29.sp
+                        )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = "$dateKr · ${block.subtitle.ifBlank { "SYS NOMINAL" }}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = colors.muted,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                         )
@@ -1302,7 +1309,7 @@ private fun ClockDateWidgetCard(
                                 Text(
                                     text = taskLabel,
                                     color = colors.ink,
-                                    fontSize = 11.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -1310,13 +1317,13 @@ private fun ClockDateWidgetCard(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (colors.isMatrix) colors.signalRed else colors.accent)
+                                    .background(colors.solid)
                                     .padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = "LIVE",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
+                                    color = colors.onSolid,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -1334,7 +1341,7 @@ private fun ClockDateWidgetCard(
                         contentAlignment = Alignment.Center
                     ) {
                         val trackColor = if (colors.isDark) Color(0xFF2D313A) else Color(0xFFC0C4CC)
-                        val arcColor = if (colors.isMatrix) colors.signalRed else colors.accent
+                        val arcColor = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.progress
                         val wellBg = Color(0xFF15171B)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val ringWidth = 26f
@@ -1350,14 +1357,14 @@ private fun ClockDateWidgetCard(
                             Text(
                                 text = "$batteryPct%",
                                 color = Color(0xFFF3F5F7),
-                                fontSize = 14.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
                                 text = "PWR",
                                 color = Color(0xFF9198A4),
-                                fontSize = 9.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -1491,15 +1498,15 @@ private fun MediaPlayerWidgetCard(
                 Text(
                     text = if (colors.isMatrix) "MEDIA" else "미디어",
                     color = colors.muted,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                 )
             }
             Text(
                 text = linkedApp?.label ?: "앱 선택",
-                color = colors.accent,
-                fontSize = 11.sp,
+                color = colors.ink,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1522,19 +1529,19 @@ private fun MediaPlayerWidgetCard(
                         .background(colors.surfaceAlt)
                         .clickable(onClick = triggerPrev),
                     contentAlignment = Alignment.Center
-                ) { Text("⏮", color = colors.ink, fontSize = 13.sp) }
+                ) { Text("⏮", color = colors.ink, fontSize = 15.sp) }
                 Box(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(if (colors.isMatrix) colors.signalRed else colors.darkCard)
+                        .background(colors.solid)
                         .clickable(onClick = triggerPlayPause),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "재생/일시정지",
-                        tint = if (colors.isMatrix) Color.White else colors.darkCardFg,
+                        tint = colors.onSolid,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1545,13 +1552,13 @@ private fun MediaPlayerWidgetCard(
                         .background(colors.surfaceAlt)
                         .clickable(onClick = triggerNext),
                     contentAlignment = Alignment.Center
-                ) { Text("⏭", color = colors.ink, fontSize = 13.sp) }
+                ) { Text("⏭", color = colors.ink, fontSize = 15.sp) }
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = if (isPlaying) "PLAYING" else "STANDBY",
                 color = colors.muted,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
@@ -1566,7 +1573,7 @@ private fun MediaPlayerWidgetCard(
                     Text(
                         text = if (isPlaying) "미디어 재생 중" else linkedApp?.label ?: "미디어 대기 중",
                         color = colors.ink,
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1574,7 +1581,7 @@ private fun MediaPlayerWidgetCard(
                     Text(
                         text = if (isPlaying) "버튼으로 재생 제어 가능" else "탭하여 음악 앱 열기",
                         color = colors.muted,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         maxLines = 1
                     )
                 }
@@ -1586,19 +1593,19 @@ private fun MediaPlayerWidgetCard(
                             .background(colors.surfaceAlt)
                             .clickable(onClick = triggerPrev),
                         contentAlignment = Alignment.Center
-                    ) { Text("⏮", color = colors.ink, fontSize = 13.sp) }
+                    ) { Text("⏮", color = colors.ink, fontSize = 15.sp) }
                     Box(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(if (colors.isMatrix) colors.signalRed else colors.darkCard)
+                            .background(colors.solid)
                             .clickable(onClick = triggerPlayPause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "재생/일시정지",
-                            tint = if (colors.isMatrix) Color.White else colors.darkCardFg,
+                            tint = colors.onSolid,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1609,7 +1616,7 @@ private fun MediaPlayerWidgetCard(
                             .background(colors.surfaceAlt)
                             .clickable(onClick = triggerNext),
                         contentAlignment = Alignment.Center
-                    ) { Text("⏭", color = colors.ink, fontSize = 13.sp) }
+                    ) { Text("⏭", color = colors.ink, fontSize = 15.sp) }
                 }
             }
         }
@@ -1670,7 +1677,7 @@ private fun ThemeSwitchWidgetCard(
                     if (icon != null) {
                         Icon(icon, contentDescription = label, tint = pillFg, modifier = Modifier.size(17.dp))
                     } else {
-                        Text("A", color = pillFg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+                        Text("A", color = pillFg, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
@@ -1692,7 +1699,7 @@ private fun ThemeSwitchWidgetCard(
             Text(
                 text = if (styleMode == StyleMode.MATRIX) "MATRIX" else "COLOR",
                 color = colors.ink,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
             )
@@ -1725,7 +1732,7 @@ private fun ThemeSwitchWidgetCard(
                 Text(
                     text = if (colors.isMatrix) "MODE" else "테마",
                     color = colors.muted,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                 )
@@ -1810,7 +1817,7 @@ private fun CustomTitleCard(
                     Text(
                         text = todayLabel,
                         color = fgColor.copy(alpha = 0.6f),
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                     )
                 }
@@ -1828,9 +1835,9 @@ private fun CustomTitleCard(
                     Text(
                         text = block.subtitle,
                         color = fgColor.copy(alpha = 0.68f),
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        lineHeight = 17.sp
+                        lineHeight = 19.5.sp
                     )
                 }
             }
@@ -1841,7 +1848,7 @@ private fun CustomTitleCard(
                     Text(
                         text = block.subtitle.ifBlank { todayLabel },
                         color = fgColor.copy(alpha = 0.7f),
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                     )
@@ -1850,8 +1857,8 @@ private fun CustomTitleCard(
                 Text(
                     text = block.title.ifBlank { "Good morning" },
                     color = fgColor,
-                    fontSize = if (isHalfWidth) 19.sp else 24.sp,
-                    lineHeight = if (isHalfWidth) 24.sp else 30.sp,
+                    fontSize = if (isHalfWidth) 20.sp else 24.sp,
+                    lineHeight = if (isHalfWidth) 28.sp else 30.sp,
                     fontFamily = if (colors.isMatrix) FontFamily.SansSerif else FontFamily.Serif,
                     fontWeight = if (colors.isMatrix) FontWeight.Bold else FontWeight.SemiBold
                 )
@@ -1918,17 +1925,19 @@ private fun PinnedAppsCard(
             Text(
                 text = if (colors.isMatrix) "01 // ${block.title.ifBlank { "QUICK LAUNCH" }}" else block.title.ifBlank { "자주 쓰는 앱" },
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                 letterSpacing = 0.5.sp,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 6.dp)
             )
             if (!editMode && resolvedApps.isEmpty()) {
                 Text(
                     text = "편집",
-                    color = colors.accent,
-                    fontSize = 12.sp,
+                    color = colors.ink,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable(onClick = onEditApps)
                 )
@@ -1939,8 +1948,10 @@ private fun PinnedAppsCard(
                 ) {
                     Text(
                         text = "${(quickPagerState.currentPage + 1).toString().padStart(2, '0')}/${pages.size.toString().padStart(2, '0')}",
-                        color = colors.accent,
-                        fontSize = 10.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        softWrap = false,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -1951,7 +1962,7 @@ private fun PinnedAppsCard(
                                 modifier = Modifier
                                     .size(width = if (isCur) 12.dp else 4.dp, height = 4.dp)
                                     .clip(CircleShape)
-                                    .background(if (isCur) colors.accent else colors.muted.copy(alpha = 0.35f))
+                                    .background(if (isCur) colors.ink else colors.muted.copy(alpha = 0.35f))
                             )
                         }
                     }
@@ -1960,7 +1971,7 @@ private fun PinnedAppsCard(
                 Text(
                     text = "${resolvedApps.size}-CH",
                     color = colors.muted.copy(alpha = 0.7f),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -1978,7 +1989,7 @@ private fun PinnedAppsCard(
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("탭해서 원하는 앱을 선택하세요", color = colors.muted, fontSize = 12.sp)
+                Text("탭해서 원하는 앱을 선택하세요", color = colors.muted, fontSize = 14.sp)
             }
         } else if (!hasMultiplePages) {
             val rowApps = pages.first()
@@ -2137,13 +2148,13 @@ private fun AppFolderCard(
             Text(
                 text = if (colors.isMatrix) "MOD-${moduleIndex.toString().padStart(2, '0')}" else "FOLDER",
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                 letterSpacing = 0.5.sp
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${previewApps.size}", color = colors.muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text("${previewApps.size}", color = colors.muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                 if (colors.isMatrix) MatrixSignalDot()
             }
         }
@@ -2200,7 +2211,7 @@ private fun AppFolderCard(
         Text(
             text = block.title.ifBlank { "앱 그룹" },
             color = colors.ink,
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -2251,7 +2262,7 @@ private fun MemoBentoCard(
                 Text(
                     text = widgetTitle(block),
                     color = colors.ink,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2262,8 +2273,8 @@ private fun MemoBentoCard(
         Text(
             text = block.memoText.ifBlank { "탭해서 빠른 메모를 입력하세요..." },
             color = if (block.memoText.isBlank()) colors.muted else colors.ink,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
+            fontSize = 16.sp,
+            lineHeight = 24.5.sp,
             maxLines = 5,
             overflow = TextOverflow.Ellipsis
         )
@@ -2316,7 +2327,7 @@ private fun DdayBentoCard(
             Text(
                 text = "남은 날",
                 color = colors.darkCardFg.copy(alpha = 0.72f),
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace
             )
@@ -2325,7 +2336,7 @@ private fun DdayBentoCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = ddayText,
-                color = if (colors.isMatrix) colors.signalRed else colors.accent,
+                color = if (isDdayUrgent(diff)) colors.signalRed else colors.darkCardFg,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace
@@ -2333,7 +2344,7 @@ private fun DdayBentoCard(
             Text(
                 text = block.title.ifBlank { "목표 D-DAY" },
                 color = colors.darkCardFg,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2342,7 +2353,7 @@ private fun DdayBentoCard(
         Text(
             text = targetDate.format(DateTimeFormatter.ofPattern("yyyy.MM.dd")),
             color = colors.darkCardFg.copy(alpha = 0.6f),
-            fontSize = 11.sp,
+            fontSize = 13.sp,
             fontFamily = FontFamily.Monospace
         )
     }
@@ -2445,23 +2456,24 @@ private fun CalendarBentoCard(
                 Text(
                     text = if (customTitle != null) "$customTitle · ${selectedDate.format(DateTimeFormatter.ofPattern("MM", Locale.KOREAN))}월" else selectedDate.format(DateTimeFormatter.ofPattern("yyyy.MM", Locale.KOREAN)),
                     color = colors.ink,
-                    fontSize = 15.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Box(
+                // A half card has no room for the source next to the month.
+                if (block.widthSpan != 1) Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (isNaver) colors.naverGreen else colors.accent)
+                        .background(if (isNaver) colors.naverGreen else colors.surfaceAlt)
                         .clickable(onClick = onConfigure)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = if (isNaver) "네이버 캘린더" else "기본 캘린더",
-                        color = if (isNaver) Color.White else colors.accentFg,
-                        fontSize = 11.sp,
+                        color = if (isNaver) Color.White else colors.ink,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -2494,12 +2506,15 @@ private fun CalendarBentoCard(
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(dayNames[idx], color = if (isSelected) Color.White.copy(alpha = 0.8f) else colors.muted, fontSize = 11.sp)
+                    Text(dayNames[idx], color = if (isSelected) Color.White.copy(alpha = 0.8f) else colors.muted, fontSize = 13.sp)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${d.dayOfMonth}",
                         color = if (isSelected) Color.White else colors.ink,
-                        fontSize = 13.sp,
+                        fontSize = if (block.widthSpan == 1) 13.sp else 15.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
                         fontWeight = FontWeight.Bold,
                         fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                     )
@@ -2536,9 +2551,9 @@ private fun CalendarBentoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("달력 권한을 허용하면 일정을 바로 표시합니다", color = colors.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("달력 권한을 허용하면 일정을 바로 표시합니다", color = colors.ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Text("허용", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("허용", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         } else if (events.isEmpty()) {
             Row(
@@ -2554,13 +2569,13 @@ private fun CalendarBentoCard(
                 Text(
                     text = if (isNaver) "동기화된 일정 없음 · 탭해 네이버 캘린더 열기" else "등록된 일정이 없습니다",
                     color = colors.muted,
-                    fontSize = 12.sp
+                    fontSize = 14.sp
                 )
                 if (isNaver) {
                     Text(
                         text = "+위젯",
                         color = colors.naverGreen,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable(onClick = onAddWidgetShortcut)
                     )
@@ -2588,11 +2603,11 @@ private fun CalendarBentoCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ev.title, color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (ev.location.isNotBlank()) Text(ev.location, color = colors.muted, fontSize = 11.sp, maxLines = 1)
+                            Text(ev.title, color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (ev.location.isNotBlank()) Text(ev.location, color = colors.muted, fontSize = 13.sp, maxLines = 1)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text(timeText, color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(timeText, color = colors.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -2712,7 +2727,7 @@ private fun MatrixMonthCalendarCard(
                     Text(
                         text = "$headerTag // ${displayedMonth.year}.${"%02d".format(displayedMonth.monthValue)}",
                         color = cardInk,
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
@@ -2744,11 +2759,11 @@ private fun MatrixMonthCalendarCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(
-                                if (displayedMonth == YearMonth.from(today)) cellBg else accentColor.copy(alpha = 0.16f)
+                                if (displayedMonth == YearMonth.from(today)) cellBg else cardInk.copy(alpha = 0.10f)
                             )
                             .border(
                                 1.dp,
-                                if (displayedMonth == YearMonth.from(today)) cardBorder else accentColor.copy(alpha = 0.6f),
+                                if (displayedMonth == YearMonth.from(today)) cardBorder else cardInk.copy(alpha = 0.5f),
                                 RoundedCornerShape(8.dp)
                             )
                             .clickable {
@@ -2760,8 +2775,8 @@ private fun MatrixMonthCalendarCard(
                     ) {
                         Text(
                             text = "오늘",
-                            color = if (displayedMonth == YearMonth.from(today)) cardMuted else accentColor,
-                            fontSize = 10.sp,
+                            color = if (displayedMonth == YearMonth.from(today)) cardMuted else cardInk,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -2808,12 +2823,12 @@ private fun MatrixMonthCalendarCard(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(if (isNaver) colors.naverGreen else accentColor)
+                            .background(if (isNaver) colors.naverGreen else cardMuted)
                     )
                     Text(
                         text = linkedAppLabel,
                         color = cardInk,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2827,7 +2842,8 @@ private fun MatrixMonthCalendarCard(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
+                    // The add button comes first when a half card has room for one of the two.
+                    if (block.widthSpan != 1) Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(cellBg)
@@ -2838,7 +2854,9 @@ private fun MatrixMonthCalendarCard(
                         Text(
                             text = "앱 연결",
                             color = cardMuted,
-                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -2846,14 +2864,14 @@ private fun MatrixMonthCalendarCard(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(accentColor)
+                            .background(cardInk)
                             .clickable(onClick = onInsertEvent),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "일정 추가",
-                            tint = accentFg,
+                            tint = cardBg,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -2879,7 +2897,7 @@ private fun MatrixMonthCalendarCard(
                                 6 -> satColor
                                 else -> cardMuted
                             },
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -2940,7 +2958,7 @@ private fun MatrixMonthCalendarCard(
                                     Text(
                                         text = "${date.dayOfMonth}",
                                         color = textColor,
-                                        fontSize = 11.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = if (isToday || isSelected) FontWeight.Black else FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -2951,7 +2969,7 @@ private fun MatrixMonthCalendarCard(
                                                 val dotColor = when {
                                                     isToday -> accentFg.copy(alpha = 0.92f)
                                                     ev.displayColor != 0 -> Color(ev.displayColor)
-                                                    else -> accentColor
+                                                    else -> cardMuted
                                                 }
                                                 Box(
                                                     modifier = Modifier
@@ -2987,7 +3005,7 @@ private fun MatrixMonthCalendarCard(
                     Text(
                         text = "달력 권한 허용 시 월간 일정 점 표시",
                         color = cardMuted,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2995,8 +3013,8 @@ private fun MatrixMonthCalendarCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "권한 허용",
-                        color = accentColor,
-                        fontSize = 11.sp,
+                        color = cardInk,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -3019,14 +3037,16 @@ private fun MatrixMonthCalendarCard(
                         Text(
                             text = "${selectedDate.format(selectedDayFmt)} · ${selectedDayEvents.size}건",
                             color = cardInk,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Text(
+                        if (block.widthSpan != 1) Text(
                             text = "$linkedAppLabel 열기 ↗",
-                            color = accentColor,
-                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = cardMuted,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -3034,7 +3054,7 @@ private fun MatrixMonthCalendarCard(
                         Text(
                             text = "일정 없음 · 날짜를 한 번 더 탭하거나 여기를 눌러 앱 실행",
                             color = cardMuted,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -3062,12 +3082,12 @@ private fun MatrixMonthCalendarCard(
                                         modifier = Modifier
                                             .size(5.dp)
                                             .clip(CircleShape)
-                                            .background(if (ev.displayColor != 0) Color(ev.displayColor) else accentColor)
+                                            .background(if (ev.displayColor != 0) Color(ev.displayColor) else cardMuted)
                                     )
                                     Text(
                                         text = ev.title,
                                         color = cardInk,
-                                        fontSize = 11.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3077,7 +3097,7 @@ private fun MatrixMonthCalendarCard(
                                 Text(
                                     text = timeLabel,
                                     color = cardMuted,
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
@@ -3117,7 +3137,8 @@ private fun LargeScheduleCalendarCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape((colors.cardRadius + 4.dp).coerceAtMost(28.dp))
     val isNaver = block.calendarSource == CalendarSource.NAVER
-    val timeFmt = remember { DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN) }
+    // A half card is too narrow for "오후 11:00" beside the dates.
+    val timeFmt = remember(block.widthSpan) { DateTimeFormatter.ofPattern(if (block.widthSpan == 1) "HH:mm" else "a h:mm", Locale.KOREAN) }
     val monthFmt = remember { DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH) }
     val krMonthFmt = remember { DateTimeFormatter.ofPattern("M월", Locale.KOREAN) }
     val today = LocalDate.now()
@@ -3130,7 +3151,6 @@ private fun LargeScheduleCalendarCard(
         CalendarThemeMode.DARK -> false
     }
 
-    val coralAccent = if (colors.isMatrix) colors.signalRed else Color(0xFFF27D42)
     val deepNavyBg = if (colors.isMatrix) {
         if (colors.isDark) colors.surface else Color(0xFF1A1E26)
     } else {
@@ -3146,6 +3166,7 @@ private fun LargeScheduleCalendarCard(
     }
     val cardBorderColor = if (isLightCard) Color(0xFFD9DFEC) else colors.border
     val headlineColor = if (darkSurfaceMode) Color(0xFFF7F9FC) else Color(0xFF141824)
+    val onHeadline = if (darkSurfaceMode) Color(0xFF141824) else Color.White
     val subTextColor = if (darkSurfaceMode) Color(0xFFF7F9FC).copy(alpha = 0.64f) else Color(0xFF647084)
 
     // Build 5 smart upcoming dates for the vertical rail (selected + dates with events + consecutive fill)
@@ -3180,7 +3201,7 @@ private fun LargeScheduleCalendarCard(
         listOf(
             Color(0xFF1E222B),
             Color(0xFF323846),
-            colors.signalRed,
+            Color(0xFF5B6376),
             Color(0xFF4B5263),
             Color(0xFF282D37)
         )
@@ -3229,18 +3250,14 @@ private fun LargeScheduleCalendarCard(
         ) {
             val todayActive = subTab == 0
             val calActive = subTab == 1
-            val inactiveBg = when {
-                darkSurfaceMode -> Color.White
-                isLightCard -> Color(0xFFE6EAF2)
-                else -> colors.surfaceAlt
-            }
-            val inactiveFg = if (darkSurfaceMode || isLightCard) Color(0xFF1E2534) else colors.ink
+            val inactiveBg = if (darkSurfaceMode) Color.White.copy(alpha = 0.14f) else Color(0xFFE6EAF2)
+            val inactiveFg = if (darkSurfaceMode) headlineColor else Color(0xFF1E2534)
 
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(if (todayActive) coralAccent else inactiveBg)
+                    .background(if (todayActive) headlineColor else inactiveBg)
                     .clickable {
                         subTab = 0
                         if (selectedDate != today) onSelectDate(today)
@@ -3250,8 +3267,8 @@ private fun LargeScheduleCalendarCard(
             ) {
                 Text(
                     text = "오늘",
-                    color = if (todayActive) Color.White else inactiveFg,
-                    fontSize = 13.sp,
+                    color = if (todayActive) onHeadline else inactiveFg,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -3260,15 +3277,15 @@ private fun LargeScheduleCalendarCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(if (calActive) coralAccent else inactiveBg)
+                    .background(if (calActive) headlineColor else inactiveBg)
                     .clickable { subTab = 1 }
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "일정",
-                    color = if (calActive) Color.White else inactiveFg,
-                    fontSize = 13.sp,
+                    color = if (calActive) onHeadline else inactiveFg,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -3277,11 +3294,11 @@ private fun LargeScheduleCalendarCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(coralAccent)
+                    .background(headlineColor)
                     .clickable(onClick = onInsertEvent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Add, "일정 추가", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Add, "일정 추가", tint = onHeadline, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -3305,7 +3322,7 @@ private fun LargeScheduleCalendarCard(
                 Text(
                     text = selectedDate.format(DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN)),
                     color = subTextColor,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                 )
             }
@@ -3339,7 +3356,7 @@ private fun LargeScheduleCalendarCard(
                         isLightCard -> Color(0xFF1E2534)
                         else -> colors.ink
                     },
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -3372,7 +3389,7 @@ private fun LargeScheduleCalendarCard(
                         Text(
                             text = "달력 권한을 허용하면 일정을 크게 표시합니다",
                             color = if (darkSurfaceMode || isLightCard) Color(0xFF1A1F2C) else colors.ink,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
                         )
@@ -3380,10 +3397,10 @@ private fun LargeScheduleCalendarCard(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(coralAccent)
+                                .background(headlineColor)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text("허용", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("허용", color = onHeadline, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else if (subTab == 1) {
@@ -3439,7 +3456,7 @@ private fun LargeScheduleCalendarCard(
                                                 .padding(top = 5.dp, end = 6.dp)
                                                 .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(coralAccent)
+                                                .background(Color(0xFF8A919E))
                                         )
                                     } else if (hasEv) {
                                         Box(
@@ -3448,21 +3465,21 @@ private fun LargeScheduleCalendarCard(
                                                 .padding(top = 4.dp, end = 7.dp)
                                                 .size(5.dp)
                                                 .clip(CircleShape)
-                                                .background(coralAccent.copy(alpha = 0.80f))
+                                                .background(subTextColor)
                                         )
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
                                             text = "${d.dayOfMonth}",
                                             color = if (isSelected) selectedRailNumColor else unselectedNumColor,
-                                            fontSize = if (isSelected) 19.sp else 17.sp,
+                                            fontSize = if (isSelected) 20.sp else 18.sp,
                                             fontWeight = FontWeight.Black,
                                             fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                                         )
                                         Text(
                                             text = monthLabel,
                                             color = if (isSelected) selectedRailMonthColor else unselectedMonthColor,
-                                            fontSize = 10.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
@@ -3487,19 +3504,19 @@ private fun LargeScheduleCalendarCard(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Box(Modifier.size(7.dp).clip(CircleShape).background(coralAccent))
+                                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF8A919E)))
                                         Text(
                                             text = "등록된 일정이 없습니다",
                                             color = Color(0xFF181D27),
-                                            fontSize = 14.sp,
+                                            fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Text(
                                         text = if (isNaver) "탭하여 네이버 캘린더를 열거나 새 일정을 추가하세요" else "우측 상단 + 버튼으로 새 일정을 바로 추가할 수 있습니다",
                                         color = Color(0xFF6B7280),
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp
+                                        fontSize = 14.sp,
+                                        lineHeight = 19.5.sp
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(
@@ -3509,7 +3526,7 @@ private fun LargeScheduleCalendarCard(
                                                 .clickable(onClick = onInsertEvent)
                                                 .padding(horizontal = 11.dp, vertical = 5.dp)
                                         ) {
-                                            Text("+ 일정 추가", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("+ 일정 추가", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                         if (isNaver) {
                                             Box(
@@ -3519,7 +3536,7 @@ private fun LargeScheduleCalendarCard(
                                                     .clickable(onClick = onAddWidgetShortcut)
                                                     .padding(horizontal = 11.dp, vertical = 5.dp)
                                             ) {
-                                                Text("+ 위젯", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("+ 위젯", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                     }
@@ -3550,7 +3567,7 @@ private fun LargeScheduleCalendarCard(
                                             Text(
                                                 text = ev.title,
                                                 color = Color(0xFF151923),
-                                                fontSize = 14.sp,
+                                                fontSize = 16.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -3571,7 +3588,7 @@ private fun LargeScheduleCalendarCard(
                                                 Text(
                                                     text = ev.location,
                                                     color = Color(0xFF6B7280),
-                                                    fontSize = 11.sp,
+                                                    fontSize = 13.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -3584,7 +3601,7 @@ private fun LargeScheduleCalendarCard(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Box(
+                                            if (block.widthSpan != 1) Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(Color(0xFFF1F3F7))
@@ -3593,16 +3610,18 @@ private fun LargeScheduleCalendarCard(
                                                 Text(
                                                     text = if (ev.allDay) "종일 일정" else "예정",
                                                     color = Color(0xFF4B5563),
-                                                    fontSize = 10.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                             }
                                             Text(
                                                 text = formatEventTime(ev),
                                                 color = Color(0xFF1F2937),
-                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                fontFamily = FontFamily.Monospace
+                                                fontFamily = if (block.widthSpan == 1) FontFamily.Default else FontFamily.Monospace
                                             )
                                         }
                                     }
@@ -3627,14 +3646,14 @@ private fun LargeScheduleCalendarCard(
                                 Text(
                                     text = "오늘 등록된 일정이 없습니다",
                                     color = Color.White,
-                                    fontSize = 14.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = "탭해서 새 일정을 추가하세요",
                                     color = Color.White.copy(alpha = 0.76f),
-                                    fontSize = 12.sp
+                                    fontSize = 14.sp
                                 )
                             }
                             Box(
@@ -3684,7 +3703,7 @@ private fun LargeScheduleCalendarCard(
                                         Text(
                                             text = ev.title,
                                             color = Color.White,
-                                            fontSize = 14.sp,
+                                            fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -3698,7 +3717,7 @@ private fun LargeScheduleCalendarCard(
                                                 }
                                             },
                                             color = Color.White.copy(alpha = 0.8f),
-                                            fontSize = 11.sp,
+                                            fontSize = 13.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -3817,7 +3836,7 @@ private fun TodoBentoCard(
             Text(
                 text = widgetTitle(block),
                 color = colors.ink,
-                fontSize = 15.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -3826,7 +3845,8 @@ private fun TodoBentoCard(
                     .padding(end = 8.dp)
                     .clickable(onClick = onConfigure)
             )
-            Box(
+            // On a half card the chip would leave no room for the title; the title opens the same settings.
+            if (block.widthSpan != 1) Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(colors.surfaceAlt)
@@ -3836,7 +3856,7 @@ private fun TodoBentoCard(
                 Text(
                     text = if (block.todoSource == TodoSource.EXTERNAL) "외부 앱 연결" else "내장 할일",
                     color = colors.ink,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -3866,13 +3886,13 @@ private fun TodoBentoCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(linkedApp?.label ?: "연결할 할일 앱을 선택하세요", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (linkedApp != null) "탭하여 바로 실행" else "삼성 리마인더, TickTick, Todoist 등", color = colors.muted, fontSize = 12.sp)
+                    Text(linkedApp?.label ?: "연결할 할일 앱을 선택하세요", color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (linkedApp != null) "탭하여 바로 실행" else "삼성 리마인더, TickTick, Todoist 등", color = colors.muted, fontSize = 14.sp)
                 }
                 Text(
                     text = "+위젯",
-                    color = colors.accent,
-                    fontSize = 12.sp,
+                    color = colors.ink,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable(onClick = onAddWidgetShortcut).padding(horizontal = 6.dp, vertical = 4.dp)
                 )
@@ -3886,14 +3906,14 @@ private fun TodoBentoCard(
             val progress = if (scopedTodos.isEmpty()) 0f else doneCount.toFloat() / scopedTodos.size
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("$doneCount / ${scopedTodos.size} 완료", color = colors.muted, fontSize = 12.sp)
-                Text("${(progress * 100).toInt()}%", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("$doneCount / ${scopedTodos.size} 완료", color = colors.muted, fontSize = 14.sp)
+                Text("${(progress * 100).toInt()}%", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                color = colors.accent,
+                color = colors.progress,
                 trackColor = colors.surfaceAlt,
                 drawStopIndicator = {}
             )
@@ -3922,14 +3942,14 @@ private fun TodoBentoCard(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (!isAddingTodo) {
-                        Text("새 할 일 추가...", color = colors.muted, fontSize = 13.sp)
+                        Text("새 할 일 추가...", color = colors.muted, fontSize = 15.sp)
                     } else {
-                        if (draft.isEmpty()) Text("할 일을 입력하세요...", color = colors.muted, fontSize = 13.sp)
+                        if (draft.isEmpty()) Text("할 일을 입력하세요...", color = colors.muted, fontSize = 15.sp)
                         BasicTextField(
                             value = draft,
                             onValueChange = { draft = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = colors.ink, fontSize = 13.sp),
+                            textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
                             cursorBrush = SolidColor(colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
@@ -3953,7 +3973,7 @@ private fun TodoBentoCard(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(if (colors.isMatrix) colors.signalRed else colors.darkCard)
+                        .background(colors.solid)
                         .clickable {
                             if (!isAddingTodo) {
                                 isAddingTodo = true
@@ -3974,7 +3994,7 @@ private fun TodoBentoCard(
                     Icon(
                         imageVector = if (isAddingTodo && draft.isBlank()) Icons.Rounded.Close else Icons.Rounded.Add,
                         contentDescription = "추가",
-                        tint = Color.White,
+                        tint = colors.onSolid,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -4003,7 +4023,7 @@ private fun TodoBentoCard(
                                 .background(colors.surfaceAlt)
                                 .border(
                                     width = if (isEditing) 1.dp else 0.dp,
-                                    color = if (isEditing) colors.accent else Color.Transparent,
+                                    color = if (isEditing) colors.ink else Color.Transparent,
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -4023,8 +4043,7 @@ private fun TodoBentoCard(
                                         .clip(checkShape)
                                         .background(
                                             when {
-                                                item.done && colors.isMatrix -> colors.signalRed
-                                                item.done -> colors.darkCard
+                                                item.done -> colors.solid
                                                 else -> Color.Transparent
                                             }
                                         )
@@ -4032,7 +4051,7 @@ private fun TodoBentoCard(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (item.done) {
-                                        Icon(Icons.Rounded.Check, "완료", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Rounded.Check, "완료", tint = colors.onSolid, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }
@@ -4055,7 +4074,7 @@ private fun TodoBentoCard(
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = colors.ink,
-                                        fontSize = 13.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     cursorBrush = SolidColor(colors.accent),
@@ -4071,11 +4090,11 @@ private fun TodoBentoCard(
                                     modifier = Modifier
                                         .size(26.dp)
                                         .clip(CircleShape)
-                                        .background(if (colors.isMatrix) colors.signalRed else colors.accent)
+                                        .background(colors.solid)
                                         .clickable { commitEdit() },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Check, "수정 저장", tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.Check, "수정 저장", tint = colors.onSolid, modifier = Modifier.size(15.dp))
                                 }
                             } else {
                                 Column(
@@ -4091,13 +4110,13 @@ private fun TodoBentoCard(
                                     Text(
                                         text = item.title,
                                         color = if (item.done) colors.muted else colors.ink,
-                                        fontSize = 13.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium,
                                         textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (item.note.isNotBlank()) Text(item.note, color = colors.muted, fontSize = 11.sp)
+                                    if (item.note.isNotBlank()) Text(item.note, color = colors.muted, fontSize = 13.sp)
                                 }
                                 IconButton(
                                     onClick = {
@@ -4115,7 +4134,7 @@ private fun TodoBentoCard(
                         Text(
                             text = "외 ${scopedTodos.size - 12}개 항목이 더 있습니다",
                             color = colors.muted,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                         )
                     }
@@ -4215,7 +4234,7 @@ private fun PhotoGalleryCard(
                         else -> "탭하여 원하는 사진을 선택하세요"
                     },
                     color = colors.ink,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -4237,7 +4256,7 @@ private fun PhotoGalleryCard(
                 Text(
                     text = block.title.ifBlank { if (isRandom) "CAM-01 // RANDOM" else "CAM-01 // PICKED" },
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                 )
@@ -4258,7 +4277,7 @@ private fun PhotoGalleryCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(Icons.Rounded.Shuffle, "셔플", tint = Color.White, modifier = Modifier.size(13.dp))
-                Text("SHUFFLE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                Text("SHUFFLE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
             }
         }
 
@@ -4276,7 +4295,7 @@ private fun PhotoGalleryCard(
             Text(
                 text = captionText,
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Serif,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -4496,12 +4515,12 @@ private fun FocusTimerCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(
-                                    if (active) colors.accent.copy(alpha = 0.22f)
+                                    if (active) colors.darkCardFg.copy(alpha = 0.18f)
                                     else Color.White.copy(alpha = 0.05f)
                                 )
                                 .border(
                                     width = if (active) 0.8.dp else 0.dp,
-                                    color = if (active) colors.accent else Color.Transparent,
+                                    color = if (active) colors.darkCardFg.copy(alpha = 0.7f) else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .clickable {
@@ -4511,8 +4530,8 @@ private fun FocusTimerCard(
                         ) {
                             Text(
                                 text = if (isHalfWidth && idx == 2) "스톱" else lbl,
-                                color = if (active) colors.accent else colors.darkCardFg.copy(alpha = 0.62f),
-                                fontSize = if (isHalfWidth) 9.sp else 10.sp,
+                                color = if (active) colors.darkCardFg else colors.darkCardFg.copy(alpha = 0.62f),
+                                fontSize = if (isHalfWidth) 12.sp else 12.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default
                             )
@@ -4523,7 +4542,7 @@ private fun FocusTimerCard(
                     Text(
                         text = "0${pagerState.currentPage + 1}/03",
                         color = colors.darkCardFg.copy(alpha = 0.48f),
-                        fontSize = 9.5.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -4545,14 +4564,14 @@ private fun FocusTimerCard(
                     Text(
                         text = "🔔 ${ringingLabel}",
                         color = Color(0xFFFDE68A),
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                     Text(
                         text = "소리 끄기",
                         color = Color.White,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -4575,7 +4594,7 @@ private fun FocusTimerCard(
                             Text(
                                 text = formatChronoCountdown(timerRemainingSec),
                                 color = colors.darkCardFg,
-                                fontSize = if (isHalfWidth) 20.sp else 28.sp,
+                                fontSize = if (isHalfWidth) 21.sp else 28.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -4584,7 +4603,7 @@ private fun FocusTimerCard(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(colors.accent)
+                                        .background(colors.darkCardFg)
                                         .clickable {
                                             silenceAlert()
                                             if (timerRemainingSec == 0) timerRemainingSec = timerTotalSec
@@ -4595,7 +4614,7 @@ private fun FocusTimerCard(
                                     Icon(
                                         if (timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         null,
-                                        tint = colors.accentFg,
+                                        tint = colors.onDarkSolid,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -4644,7 +4663,7 @@ private fun FocusTimerCard(
                                     Text(
                                         text = label,
                                         color = colors.darkCardFg.copy(alpha = 0.88f),
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -4666,8 +4685,8 @@ private fun FocusTimerCard(
                         ) {
                             Text(
                                 text = "%02d:%02d".format(alarmHour, alarmMinute),
-                                color = if (alarmArmed) colors.accent else colors.darkCardFg,
-                                fontSize = if (isHalfWidth) 20.sp else 28.sp,
+                                color = if (alarmArmed) colors.darkCardFg else colors.darkCardFg.copy(alpha = 0.62f),
+                                fontSize = if (isHalfWidth) 21.sp else 28.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -4675,7 +4694,7 @@ private fun FocusTimerCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (alarmArmed) colors.accent else Color.White.copy(alpha = 0.14f))
+                                        .background(if (alarmArmed) colors.darkCardFg else Color.White.copy(alpha = 0.14f))
                                         .clickable {
                                             silenceAlert()
                                             alarmArmed = !alarmArmed
@@ -4685,8 +4704,8 @@ private fun FocusTimerCard(
                                 ) {
                                     Text(
                                         text = if (alarmArmed) "ON" else "OFF",
-                                        color = if (alarmArmed) colors.accentFg else colors.darkCardFg,
-                                        fontSize = 11.sp,
+                                        color = if (alarmArmed) colors.onDarkSolid else colors.darkCardFg,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -4711,7 +4730,7 @@ private fun FocusTimerCard(
                                             .padding(horizontal = 8.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text("시계등록", color = colors.darkCardFg.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("시계등록", color = colors.darkCardFg.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -4747,7 +4766,7 @@ private fun FocusTimerCard(
                                     Text(
                                         text = lbl,
                                         color = colors.darkCardFg.copy(alpha = 0.88f),
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -4771,15 +4790,15 @@ private fun FocusTimerCard(
                                 Text(
                                     text = formatStopwatchTenths(swTenths),
                                     color = colors.darkCardFg,
-                                    fontSize = if (isHalfWidth) 19.sp else 26.sp,
+                                    fontSize = if (isHalfWidth) 20.sp else 26.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 )
                                 if (swLastLap != null) {
                                     Text(
                                         text = "LAP $swLastLap",
-                                        color = colors.accent,
-                                        fontSize = 9.5.sp,
+                                        color = colors.darkCardFg.copy(alpha = 0.72f),
+                                        fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
@@ -4789,7 +4808,7 @@ private fun FocusTimerCard(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(colors.accent)
+                                        .background(colors.darkCardFg)
                                         .clickable {
                                             silenceAlert()
                                             swRunning = !swRunning
@@ -4799,7 +4818,7 @@ private fun FocusTimerCard(
                                     Icon(
                                         if (swRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         null,
-                                        tint = colors.accentFg,
+                                        tint = colors.onDarkSolid,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -4821,7 +4840,7 @@ private fun FocusTimerCard(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (swRunning) {
-                                        Text("L", color = colors.darkCardFg, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                        Text("L", color = colors.darkCardFg, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                     } else {
                                         Icon(Icons.Rounded.Refresh, "리셋", tint = colors.darkCardFg, modifier = Modifier.size(17.dp))
                                     }
@@ -4839,7 +4858,7 @@ private fun FocusTimerCard(
                                     .weight(1.4f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(
-                                        if (swTargetMinutes > 0) colors.accent.copy(alpha = 0.18f)
+                                        if (swTargetMinutes > 0) colors.darkCardFg.copy(alpha = 0.18f)
                                         else Color.White.copy(alpha = 0.06f)
                                     )
                                     .clickable {
@@ -4851,8 +4870,8 @@ private fun FocusTimerCard(
                             ) {
                                 Text(
                                     text = if (swTargetMinutes > 0) "목표 ${swTargetMinutes}m" else "목표 OFF",
-                                    color = if (swTargetMinutes > 0) colors.accent else colors.darkCardFg.copy(alpha = 0.7f),
-                                    fontSize = 10.sp,
+                                    color = if (swTargetMinutes > 0) colors.darkCardFg else colors.darkCardFg.copy(alpha = 0.7f),
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace
                                 )
@@ -4873,7 +4892,7 @@ private fun FocusTimerCard(
                                     Text(
                                         text = lbl,
                                         color = colors.darkCardFg.copy(alpha = 0.88f),
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -4947,7 +4966,7 @@ private fun SystemWidgetCard(
                     Text(
                         text = "EXT // ${block.widgetLabel.ifBlank { "WIDGET" }.uppercase()}",
                         color = colors.muted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
@@ -4957,7 +4976,7 @@ private fun SystemWidgetCard(
                 Text(
                     text = if (block.widgetMonochrome) "MONO" else "HOST",
                     color = colors.muted.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
@@ -5006,7 +5025,7 @@ private fun SystemWidgetCard(
                     )
                 }
             } else {
-                Text("위젯 연결이 만료되었습니다 (편집 모드에서 다시 추가)", color = colors.muted, fontSize = 12.sp)
+                Text("위젯 연결이 만료되었습니다 (편집 모드에서 다시 추가)", color = colors.muted, fontSize = 14.sp)
             }
         }
 
@@ -5101,13 +5120,13 @@ private fun QuickSearchCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Rounded.Search, "검색", tint = colors.accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Search, "검색", tint = colors.muted, modifier = Modifier.size(18.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (!isSearchActive) {
                     Text(
                         text = "앱 초성(ㅋㅌ) · 구글 / 네이버 검색...",
                         color = colors.muted,
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -5116,7 +5135,7 @@ private fun QuickSearchCard(
                         Text(
                             text = "앱 이름 · 초성 · 검색어 입력...",
                             color = colors.muted,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -5125,7 +5144,7 @@ private fun QuickSearchCard(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = colors.ink, fontSize = 13.sp),
+                        textStyle = TextStyle(color = colors.ink, fontSize = 15.sp),
                         cursorBrush = SolidColor(colors.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
@@ -5162,14 +5181,14 @@ private fun QuickSearchCard(
                             .background(colors.naverGreen)
                             .clickable { launchWebSearch(naver = true) }
                             .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) { Text("N", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black) }
+                    ) { Text("N", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black) }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.darkCard)
                             .clickable { launchWebSearch(naver = false) }
                             .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) { Text("G", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.Black) }
+                    ) { Text("G", color = colors.darkCardFg, fontSize = 13.sp, fontWeight = FontWeight.Black) }
                 }
             }
         }
@@ -5195,7 +5214,7 @@ private fun QuickSearchCard(
                         ) {
                             AppIconImage(drawable = app.icon, label = app.label, size = 30.dp)
                             Spacer(Modifier.height(3.dp))
-                            Text(app.label, color = colors.ink, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(app.label, color = colors.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     repeat((5 - matchedApps.size).coerceAtLeast(0)) {
@@ -5212,7 +5231,7 @@ private fun QuickSearchCard(
                         .clickable { launchWebSearch(naver = true) }
                         .padding(vertical = 7.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("네이버에서 '${query.take(10)}' 검색", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("네이버에서 '${query.take(10)}' 검색", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -5221,7 +5240,7 @@ private fun QuickSearchCard(
                         .clickable { launchWebSearch(naver = false) }
                         .padding(vertical = 7.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("Google 검색", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Google 검색", color = colors.darkCardFg, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -5331,7 +5350,7 @@ private fun HabitTrackerCard(
                     Text(
                         text = block.title.ifBlank { "매일 습관 체크" },
                         color = colors.ink,
-                        fontSize = 14.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -5340,14 +5359,14 @@ private fun HabitTrackerCard(
                 Text(
                     text = "STREAK ${streak.toString().padStart(2, '0')}D · 최근 ${daysCount}일",
                     color = colors.muted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (doneToday) (if (colors.isMatrix) colors.signalRed else colors.accent) else colors.surfaceAlt)
+                    .background(if (doneToday) colors.solid else colors.surfaceAlt)
                     .border(1.dp, if (doneToday) Color.Transparent else colors.border, CircleShape)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -5359,13 +5378,13 @@ private fun HabitTrackerCard(
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "오늘 완료",
-                        tint = if (doneToday) Color.White else colors.ink,
+                        tint = if (doneToday) colors.onSolid else colors.ink,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (doneToday) "완료" else "체크",
-                        color = if (doneToday) Color.White else colors.ink,
-                        fontSize = 11.sp,
+                        color = if (doneToday) colors.onSolid else colors.ink,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -5384,8 +5403,7 @@ private fun HabitTrackerCard(
                 val checked = iso in completedSet
                 val isToday = d == today
                 val dotColor = when {
-                    checked && colors.isMatrix -> colors.signalRed
-                    checked -> colors.accent
+                    checked -> colors.solid
                     else -> colors.surfaceAlt
                 }
                 Column(
@@ -5411,7 +5429,7 @@ private fun HabitTrackerCard(
                         Text(
                             text = "${d.dayOfMonth}",
                             color = if (isToday) colors.ink else colors.muted,
-                            fontSize = 8.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                             fontFamily = FontFamily.Monospace
                         )
@@ -5497,8 +5515,8 @@ private fun DeviceStatsCard(
     fun TelemetryBar(label: String, valueText: String, pct: Int, barColor: Color) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, color = colors.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
-                Text(valueText, color = colors.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text(label, color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                Text(valueText, color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             Box(
                 modifier = Modifier
@@ -5544,7 +5562,7 @@ private fun DeviceStatsCard(
                 Text(
                     text = block.title.ifBlank { "SYS // TELEMETRY" },
                     color = colors.muted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
@@ -5552,7 +5570,7 @@ private fun DeviceStatsCard(
                 )
             }
             if (isCharging) {
-                Icon(Icons.Rounded.Bolt, "충전 중", tint = colors.signalRed, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.Bolt, "충전 중", tint = colors.ink, modifier = Modifier.size(14.dp))
             }
         }
 
@@ -5563,7 +5581,7 @@ private fun DeviceStatsCard(
                 label = if (isCharging) "PWR ⚡" else "PWR",
                 valueText = "$batteryPct%",
                 pct = batteryPct,
-                barColor = if (batteryPct <= 20) colors.signalRed else colors.accent
+                barColor = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.progress
             )
             TelemetryBar(
                 label = "RAM",
@@ -5730,11 +5748,11 @@ private fun WebShortcutCard(
             Text(
                 text = keyLabel,
                 color = if (pullRatio > 0.65f && hasDualApp) amberDot else colors.darkCardFg,
-                fontSize = if (isQuarter) 12.sp else 14.sp,
+                fontSize = if (isQuarter) 14.sp else 16.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = if (colors.isMatrix) FontFamily.Monospace else FontFamily.Default,
                 maxLines = 2,
-                lineHeight = if (isQuarter) 15.sp else 18.sp,
+                lineHeight = if (isQuarter) 17.5.sp else 21.sp,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier
@@ -5784,7 +5802,7 @@ private fun WebShortcutCard(
                 Text(
                     text = if (linkedApp != null) "APP LINK" else "WEB LINK",
                     color = colors.darkCardFg.copy(alpha = 0.65f),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -5820,7 +5838,7 @@ private fun WebShortcutCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (colors.isMatrix) colors.signalRed else colors.accent),
+                        .background(Color.White.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.Link, null, tint = Color.White, modifier = Modifier.size(19.dp))
@@ -5830,7 +5848,7 @@ private fun WebShortcutCard(
                 Text(
                     text = block.title.ifBlank { linkedApp?.label ?: "바로가기" },
                     color = colors.darkCardFg,
-                    fontSize = if (isHalfWidth) 14.sp else 16.sp,
+                    fontSize = if (isHalfWidth) 16.sp else 17.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -5838,7 +5856,7 @@ private fun WebShortcutCard(
                 Text(
                     text = block.subtitle.ifBlank { displayDomain.ifBlank { "탭하여 열기" } },
                     color = colors.darkCardFg.copy(alpha = 0.65f),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

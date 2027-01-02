@@ -132,7 +132,7 @@ internal fun WidgetActionBar(
                 Text(
                     text = blockTypeKoreanLabel(block),
                     color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -161,7 +161,7 @@ private fun WidgetAction(icon: ImageVector, label: String, tint: Color, width: D
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(3.dp))
-        Text(label, color = tint, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = tint, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -179,15 +179,15 @@ internal fun DeleteWidgetDialog(block: DashboardBlock, onDelete: () -> Unit, onD
         title = {
             Text(
                 text = "위젯을 삭제할까요?",
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Text(
                 text = "'$labelSummary' 위젯을 현재 화면에서 제거합니다. 삭제 후 상단 되돌리기(↩)로 복구할 수도 있습니다.",
-                fontSize = 13.sp,
-                lineHeight = 19.sp
+                fontSize = 15.sp,
+                lineHeight = 22.sp
             )
         },
         confirmButton = {

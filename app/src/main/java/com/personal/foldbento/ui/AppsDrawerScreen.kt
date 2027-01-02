@@ -118,7 +118,7 @@ fun AppIconImage(
                 text = label.take(1).uppercase(),
                 color = colors.ink,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 17.sp
             )
         }
     }
@@ -198,21 +198,21 @@ fun AppsDrawerScreen(
                     Text(
                         text = "앱 검색 (초성 지원: ㅋㅌ, ㄴㅇㅂ...)",
                         color = colors.muted,
-                        fontSize = 14.sp
+                        fontSize = 16.sp
                     )
                 } else {
                     if (query.isEmpty()) {
                         Text(
                             text = "앱 이름 또는 초성 입력...",
                             color = colors.muted,
-                            fontSize = 14.sp
+                            fontSize = 16.sp
                         )
                     }
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = colors.ink, fontSize = 14.sp),
+                        textStyle = TextStyle(color = colors.ink, fontSize = 16.sp),
                         cursorBrush = SolidColor(colors.accent),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -245,7 +245,7 @@ fun AppsDrawerScreen(
             Text(
                 text = if (colors.isMatrix) "RECENT // 최근 실행" else "최근 실행한 앱",
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -279,7 +279,7 @@ fun AppsDrawerScreen(
                         Text(
                             text = app.label,
                             color = colors.ink,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -299,13 +299,13 @@ fun AppsDrawerScreen(
             Text(
                 text = "전체 앱 ${filtered.size}개 · 길게 눌러 고정·숨김·삭제",
                 color = colors.muted,
-                fontSize = 12.sp
+                fontSize = 14.sp
             )
             if (hiddenPackages.isNotEmpty()) {
                 Text(
                     text = "숨긴 앱 ${hiddenPackages.size}개 복원",
                     color = colors.accent,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -347,7 +347,7 @@ fun AppsDrawerScreen(
                         Text(
                             text = app.label,
                             color = colors.ink,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

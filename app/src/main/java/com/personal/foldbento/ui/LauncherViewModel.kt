@@ -29,6 +29,12 @@ import com.personal.foldbento.model.DarkModeOption
 import com.personal.foldbento.model.DashboardBlock
 import com.personal.foldbento.model.DashboardTab
 import com.personal.foldbento.model.FoldMode
+import com.personal.foldbento.model.canDeleteTab
+import com.personal.foldbento.model.on
+import com.personal.foldbento.model.other
+import com.personal.foldbento.model.screenName
+import com.personal.foldbento.model.withTabOn
+import com.personal.foldbento.model.withoutTab
 import com.personal.foldbento.model.FolderLayoutStyle
 import com.personal.foldbento.model.InstalledApp
 import com.personal.foldbento.model.LauncherState
@@ -99,7 +105,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
 
             override fun switchTabByName(query: String): String? {
-                val tabs = _state.value.tabs
+                val tabs = _state.value.tabs.on(shownFold)
                 val byIdx = query.toIntOrNull()?.let { idx -> tabs.getOrNull(idx - 1) }
                 val matched = byIdx
                     ?: tabs.firstOrNull { it.title.equals(query, ignoreCase = true) || it.id.equals(query, ignoreCase = true) }
@@ -205,7 +211,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _editMode = MutableStateFlow(false)
     val editMode: StateFlow<Boolean> = _editMode.asStateFlow()
 
-    private val undoStack = ArrayDeque<Pair<List<DashboardBlock>, Boolean>>()
+    /** The screen in use, for commands that name a tab without saying which screen. */
+    private var shownFold = FoldMode.COVER
+
+    fun onFoldShown(foldMode: FoldMode) {
+        shownFold = foldMode
+    }
+
+    /** [tabs] is set only when the step changed the tabs, so undoing another step leaves them alone. */
+    private class UndoStep(val blocks: List<DashboardBlock>, val contentToo: Boolean, val tabs: List<DashboardTab>?)
+
+    private val undoStack = ArrayDeque<UndoStep>()
     private val _canUndo = MutableStateFlow(false)
     val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
 
@@ -737,7 +753,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         pushUndoSnapshot()
         val created = createBlockInstance(foldMode, tabId, type, appWidgetId, widgetLabel, calendarDisplayStyle)
         val extraMirror = if (mirrorToOtherFold && type != BlockType.SYSTEM_WIDGET) {
-            val otherFold = if (foldMode == FoldMode.COVER) FoldMode.MAIN else FoldMode.COVER
+            val otherFold = foldMode.other
             val otherCol = if (otherFold == FoldMode.MAIN) {
                 val cur = _state.value.blocks.filter { it.foldMode == otherFold && it.tabId == tabId }
                 if (cur.count { it.column == 1 } < cur.count { it.column == 0 }) 1 else 0
@@ -754,7 +770,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else null
 
         updateState {
-            it.copy(blocks = it.blocks + listOfNotNull(created, extraMirror))
+            val base = if (extraMirror != null) it.withTabOn(tabId, extraMirror.foldMode) else it
+            base.copy(blocks = it.blocks + listOfNotNull(created, extraMirror))
         }
         if (type == BlockType.PHOTO_GALLERY) shuffleGalleryBlock(created.id)
         if (type == BlockType.WEATHER_CARD) refreshWeatherForCity(created.weatherCity)
@@ -1132,8 +1149,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun pushUndoSnapshot(contentToo: Boolean = false) {
-        undoStack.addLast(_state.value.blocks to contentToo)
+    private fun pushUndoSnapshot(contentToo: Boolean = false, tabsToo: Boolean = false) {
+        undoStack.addLast(UndoStep(_state.value.blocks, contentToo, _state.value.tabs.takeIf { tabsToo }))
         while (undoStack.size > 15) undoStack.removeFirst()
         _canUndo.value = undoStack.isNotEmpty()
     }
@@ -1141,7 +1158,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun undoLayoutChange() {
         val prev = undoStack.removeLastOrNull() ?: return
         _canUndo.value = undoStack.isNotEmpty()
-        updateState { it.copy(blocks = if (prev.second) prev.first else restoreLayout(prev.first, it.blocks)) }
+        updateState {
+            it.copy(
+                blocks = if (prev.contentToo) prev.blocks else restoreLayout(prev.blocks, it.blocks),
+                tabs = prev.tabs ?: it.tabs
+            )
+        }
         showToast("이전 배치로 되돌렸습니다")
     }
 
@@ -1292,7 +1314,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun pinAppToTab(packageName: String, foldMode: FoldMode, tabId: String = "home") {
+    fun pinAppToTab(packageName: String, foldMode: FoldMode) {
+        val shown = _state.value.tabs.on(foldMode).filterNot { it.isAppsDrawer }
+        val tabId = (shown.firstOrNull { it.id == "home" } ?: shown.firstOrNull())?.id ?: return
         val existingPinned = _state.value.blocks.firstOrNull {
             it.foldMode == foldMode && it.tabId == tabId && it.type == BlockType.PINNED_APPS
         }
@@ -1310,9 +1334,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addCustomTab(title: String, iconKey: TabIconKey) {
+    /** Adds the tab to one screen only: the folded and unfolded screens each have their own tabs. */
+    fun addCustomTab(title: String, iconKey: TabIconKey, foldMode: FoldMode) {
         val id = "tab_${UUID.randomUUID().toString().take(6)}"
-        val newTab = DashboardTab(id = id, title = title.ifBlank { "보드" }, iconKey = iconKey)
+        val newTab = DashboardTab(id = id, title = title.ifBlank { "보드" }, iconKey = iconKey, onlyOn = foldMode)
         updateState { st ->
             val appsIdx = st.tabs.indexOfFirst { it.isAppsDrawer }
             val updated = st.tabs.toMutableList()
@@ -1320,40 +1345,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             st.copy(tabs = updated)
         }
         _activeTabId.value = id
-        addBlock(FoldMode.COVER, id, BlockType.CUSTOM_TITLE)
-        addBlock(FoldMode.MAIN, id, BlockType.CUSTOM_TITLE)
-        showToast("새 탭이 추가되었습니다")
+        addBlock(foldMode, id, BlockType.CUSTOM_TITLE)
+        showToast("${foldMode.screenName} 화면에 새 탭을 추가했습니다")
     }
 
-    fun deleteTab(tabId: String) {
-        val tabs = _state.value.tabs
-        val target = tabs.firstOrNull { it.id == tabId } ?: return
-        if (target.isAppsDrawer || tabs.size <= 2) {
+    fun deleteTab(tabId: String, foldMode: FoldMode) {
+        val before = _state.value
+        if (!before.canDeleteTab(tabId, foldMode)) {
             showToast("기본 필수 탭은 삭제할 수 없습니다")
             return
         }
-        _state.value.blocks
-            .filter { it.tabId == tabId && it.type == BlockType.SYSTEM_WIDGET && it.appWidgetId >= 0 }
+        pushUndoSnapshot(tabsToo = true)
+        val removed = before.blocks.filter { it.tabId == tabId && it.foldMode == foldMode }
+        removed.filter { it.type == BlockType.SYSTEM_WIDGET && it.appWidgetId >= 0 }
             .forEach { widgetHostManager.deleteWidgetId(it.appWidgetId) }
+        if (removed.any { it.type == BlockType.MORI_VOICE_CARD } && voiceOwnedByMori) stopVoiceConversation("mori_widget_deleted")
 
-        updateState { st ->
-            st.copy(
-                tabs = st.tabs.filterNot { it.id == tabId },
-                blocks = st.blocks.filterNot { it.tabId == tabId }
-            )
-        }
+        updateState { it.withoutTab(tabId, foldMode) }
         if (_activeTabId.value == tabId) {
-            _activeTabId.value = _state.value.tabs.first().id
+            _activeTabId.value = _state.value.tabs.on(foldMode).first().id
         }
+        showToast("${foldMode.screenName} 화면에서 탭을 지웠습니다")
     }
 
     fun copyTabLayoutToOtherFold(fromFold: FoldMode, tabId: String) {
-        val toFold = if (fromFold == FoldMode.COVER) FoldMode.MAIN else FoldMode.COVER
+        val toFold = fromFold.other
         val sourceBlocks = _state.value.blocks
             .filter { it.foldMode == fromFold && it.tabId == tabId && it.type != BlockType.SYSTEM_WIDGET }
             .sortedWith(compareBy({ it.column }, { it.order }))
 
-        pushUndoSnapshot()
+        pushUndoSnapshot(tabsToo = true)
         val cloned = sourceBlocks.mapIndexed { idx, blk ->
             blk.copy(
                 id = UUID.randomUUID().toString(),
@@ -1366,10 +1387,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val kept = st.blocks.filterNot {
                 it.foldMode == toFold && it.tabId == tabId && it.type != BlockType.SYSTEM_WIDGET
             }
-            st.copy(blocks = kept + cloned)
+            st.withTabOn(tabId, toFold).copy(blocks = kept + cloned)
         }
-        val destLabel = if (toFold == FoldMode.MAIN) "펼침(Main)" else "닫힘(Cover)"
-        showToast("현재 탭 카드를 $destLabel 화면으로 복사했습니다")
+        showToast("현재 탭을 ${toFold.screenName} 화면으로 복사했습니다")
     }
 
     fun addTodo(title: String, note: String = "", listId: String = "default") {
@@ -1926,7 +1946,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             setDarkMode(desiredDark)
         }
         val targetTab = if (isDaytime) st.autoMorningTabId else st.autoEveningTabId
-        if (targetTab.isNotBlank() && st.tabs.any { it.id == targetTab && !it.isAppsDrawer }) {
+        if (targetTab.isNotBlank() && st.tabs.on(shownFold).any { it.id == targetTab && !it.isAppsDrawer }) {
             selectTab(targetTab)
         }
     }

@@ -123,7 +123,7 @@ fun ClipboardSnippetsCard(
             Text(
                 text = widgetTitle(block),
                 color = colors.ink,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -142,7 +142,7 @@ fun ClipboardSnippetsCard(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("편집에서 계좌·주소·자주 쓰는 문구를 추가하세요", color = colors.muted, fontSize = 13.sp)
+                Text("편집에서 계좌·주소·자주 쓰는 문구를 추가하세요", color = colors.muted, fontSize = 15.sp)
             }
         } else {
             block.clipboardSnippets.chunked(if (isHalfWidth) 1 else 2).forEach { pair ->
@@ -170,7 +170,7 @@ fun ClipboardSnippetsCard(
                                 Text(
                                     text = item.label,
                                     color = colors.ink,
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -179,14 +179,14 @@ fun ClipboardSnippetsCard(
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = "복사",
-                                    tint = colors.accent,
+                                    tint = colors.ink,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
                                 text = if (item.masked) maskSnippetValue(item.value) else item.value,
                                 color = colors.muted,
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -256,7 +256,7 @@ fun MarketTickerCard(
                 Text(
                     text = widgetTitle(block),
                     color = colors.darkCardFg,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -264,7 +264,7 @@ fun MarketTickerCard(
                 if (snapshot.updatedAtLabel.isNotBlank()) Text(
                     text = snapshot.updatedAtLabel,
                     color = colors.darkCardFg.copy(alpha = 0.72f),
-                    fontSize = 11.5.sp,
+                    fontSize = 13.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -279,7 +279,7 @@ fun MarketTickerCard(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "새로고침",
-                    tint = colors.accent,
+                    tint = colors.darkCardFg,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -290,7 +290,7 @@ fun MarketTickerCard(
             Text(
                 text = snapshot.errorText.ifBlank { "시세 불러오는 중..." },
                 color = colors.darkCardFg.copy(alpha = 0.72f),
-                fontSize = 13.sp
+                fontSize = 15.sp
             )
         } else {
             symbols.chunked(if (isHalfWidth) 1 else 2).forEach { pair ->
@@ -308,13 +308,13 @@ fun MarketTickerCard(
                             Text(
                                 text = q?.labelKr ?: sym,
                                 color = colors.darkCardFg.copy(alpha = 0.72f),
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1
                             )
                             Text(
                                 text = if (q != null) "${q.formattedPrice}${q.unit}" else "--",
                                 color = colors.darkCardFg,
-                                fontSize = 15.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -446,13 +446,13 @@ fun VoiceMemoCard(
                 Text(
                     text = widgetTitle(block),
                     color = colors.ink,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (isRecording) livePartial.ifBlank { "말씀하세요. 끝나면 저장돼요" } else "마이크를 누르고 말하면 저장돼요",
                     color = if (isRecording) colors.accent else colors.muted,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -465,7 +465,7 @@ fun VoiceMemoCard(
             Text(
                 text = "아직 저장된 음성 메모가 없습니다.",
                 color = colors.muted,
-                fontSize = 13.sp
+                fontSize = 15.sp
             )
         } else {
             block.voiceMemoEntries.take(4).forEach { entry ->
@@ -485,14 +485,14 @@ fun VoiceMemoCard(
                         Text(
                             text = entry.text,
                             color = colors.ink,
-                            fontSize = 13.5.sp,
+                            fontSize = 15.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = timeFmt.format(Instant.ofEpochMilli(entry.createdAtMillis)),
                             color = colors.muted,
-                            fontSize = 11.5.sp
+                            fontSize = 13.5.sp
                         )
                     }
                     Box(
@@ -502,7 +502,7 @@ fun VoiceMemoCard(
                             .clickable { onPromoteToTodo(entry.text) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.AddTask, "할일로 추가", tint = colors.accent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.AddTask, "할일로 추가", tint = colors.ink, modifier = Modifier.size(20.dp))
                     }
                     Box(
                         modifier = Modifier

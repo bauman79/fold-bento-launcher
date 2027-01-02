@@ -90,6 +90,7 @@ import com.personal.foldbento.model.MetricDisplayStyle
 import com.personal.foldbento.model.TodoItem
 import com.personal.foldbento.model.UpNextDisplayStyle
 import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.theme.LOW_BATTERY_PCT
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -161,7 +162,7 @@ internal fun ClockAnalogDialCard(
                     Text(
                         text = "BAUMAN // CHRONO",
                         color = colors.muted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -175,7 +176,7 @@ internal fun ClockAnalogDialCard(
                     Text(
                         text = nowDate.format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)),
                         color = colors.muted,
-                        fontSize = 12.sp
+                        fontSize = 14.sp
                     )
                 }
             }
@@ -194,7 +195,7 @@ internal fun ClockAnalogDialCard(
                 Text(
                     text = dateLabel,
                     color = colors.muted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
@@ -345,14 +346,14 @@ internal fun ClockFlipDateCard(
                 Text(
                     text = monthWeek,
                     color = colors.muted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
                     text = timeStr,
                     color = accent,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -384,7 +385,7 @@ internal fun ClockFlipDateCard(
             Text(
                 text = nowDate.format(DateTimeFormatter.ofPattern("yyyy년 M월 EEEE", Locale.KOREAN)),
                 color = colors.muted,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -414,7 +415,7 @@ internal fun WeatherSlimPillCard(
     val bg = if (useDark) colors.darkCard else colors.surface
     val fg = if (useDark) colors.darkCardFg else colors.ink
     val subFg = fg.copy(alpha = 0.62f)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = fg
     val locText = if (block.weatherUseCurrentLocation) "◎ ${snap.cityName}" else snap.cityName
     val isClear = snap.conditionKr.contains("맑") || snap.conditionTech.contains("CLR", true)
 
@@ -451,7 +452,7 @@ internal fun WeatherSlimPillCard(
                 Text(
                     text = if (block.weatherUseCurrentLocation && !hasLocationPermission) "위치 권한 필요" else locText,
                     color = fg,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -459,7 +460,7 @@ internal fun WeatherSlimPillCard(
                 Text(
                     text = "${snap.conditionKr} · H${snap.highC}° L${snap.lowC}°",
                     color = subFg,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -470,13 +471,13 @@ internal fun WeatherSlimPillCard(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.14f)),
+                .background(strong.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             AnimatedBaumanWeatherIcon(
                 snap = snap,
                 tint = fg,
-                accentColor = accent,
+                accentColor = strong,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -698,7 +699,7 @@ internal fun MediaEqualizerCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.darkCardFg
 
     val phase = playingPhase(isPlaying, 1400)
 
@@ -745,8 +746,8 @@ internal fun MediaEqualizerCard(
                         .fillMaxHeight(animated)
                         .clip(RoundedCornerShape(4.dp))
                         .background(
-                            if (isPlaying && isHot) accent
-                            else if (isHot) accent.copy(alpha = 0.62f)
+                            if (isPlaying && isHot) strong
+                            else if (isHot) strong.copy(alpha = 0.62f)
                             else colors.darkCardFg.copy(alpha = 0.22f)
                         )
                 )
@@ -764,14 +765,14 @@ internal fun MediaEqualizerCard(
                 Text(
                     text = if (isPlaying) "LIVE AUDIO" else "STANDBY",
                     color = colors.darkCardFg.copy(alpha = 0.55f),
-                    fontSize = 9.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = appLabel,
                     color = colors.darkCardFg,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -786,20 +787,20 @@ internal fun MediaEqualizerCard(
                             .background(Color.White.copy(alpha = 0.12f))
                             .clickable(onClick = onPrev),
                         contentAlignment = Alignment.Center
-                    ) { Text("⏮", color = colors.darkCardFg, fontSize = 11.sp) }
+                    ) { Text("⏮", color = colors.darkCardFg, fontSize = 13.sp) }
                 }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(accent)
+                        .background(strong)
                         .clickable(onClick = onPlayPause),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "재생/일시정지",
-                        tint = Color.White,
+                        tint = colors.onDarkSolid,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -811,7 +812,7 @@ internal fun MediaEqualizerCard(
                             .background(Color.White.copy(alpha = 0.12f))
                             .clickable(onClick = onNext),
                         contentAlignment = Alignment.Center
-                    ) { Text("⏭", color = colors.darkCardFg, fontSize = 11.sp) }
+                    ) { Text("⏭", color = colors.darkCardFg, fontSize = 13.sp) }
                 }
             }
         }
@@ -831,7 +832,7 @@ internal fun MediaWaveformSlimCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.darkCardFg
     val waveShift = playingPhase(isPlaying, 1600)
 
     Row(
@@ -855,14 +856,14 @@ internal fun MediaWaveformSlimCard(
             modifier = Modifier
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(accent)
+                .background(strong)
                 .clickable(onClick = onPlayPause),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = "재생",
-                tint = Color.White,
+                tint = colors.onDarkSolid,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -893,7 +894,7 @@ internal fun MediaWaveformSlimCard(
                 val h = (rawAmp * size.height * 0.48f).coerceAtLeast(2f)
                 val x = i * step + step * 0.5f
                 drawLine(
-                    color = if (normPos < 0.65f) accent else Color.White.copy(alpha = 0.4f),
+                    color = if (normPos < 0.65f) strong else Color.White.copy(alpha = 0.4f),
                     start = Offset(x, midY - h),
                     end = Offset(x, midY + h),
                     strokeWidth = (step * 0.45f).coerceIn(2f, 5f),
@@ -905,7 +906,7 @@ internal fun MediaWaveformSlimCard(
         Text(
             text = if (isPlaying) "PLAY" else appLabel.take(6).uppercase(),
             color = colors.darkCardFg.copy(alpha = 0.82f),
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace
         )
@@ -928,9 +929,9 @@ internal fun ThemeNightPillCard(
     val haptic = LocalHapticFeedback.current
     val isNight = colors.isDark
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
     val bg by animateColorAsState(if (isNight) colors.darkCard else colors.surface, label = "night-bg")
     val fg = if (isNight) colors.darkCardFg else colors.ink
+    val strong = fg
     val thumbOffset by animateDpAsState(if (isNight) 22.dp else 2.dp, label = "night-thumb")
 
     Row(
@@ -953,36 +954,40 @@ internal fun ThemeNightPillCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (isNight) accent.copy(alpha = 0.22f) else colors.surfaceAlt),
+                    .background(if (isNight) strong.copy(alpha = 0.22f) else colors.surfaceAlt),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isNight) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                     contentDescription = "테마",
-                    tint = if (isNight) accent else colors.ink,
+                    tint = if (isNight) strong else colors.ink,
                     modifier = Modifier.size(18.dp)
                 )
             }
             Column {
                 Text(
-                    text = if (isNight) "Night Mode" else "Day Mode",
+                    text = if (isNight) "Night" else "Day",
                     color = fg,
-                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = when (darkModeOption) {
                         DarkModeOption.SYSTEM -> if (isNight) "시스템 연동 · 다크" else "시스템 연동 · 라이트"
-                        DarkModeOption.DARK -> "다크 고정"
-                        DarkModeOption.LIGHT -> "라이트 고정"
+                        DarkModeOption.DARK -> "다크"
+                        DarkModeOption.LIGHT -> "라이트"
                     },
                     color = fg.copy(alpha = 0.6f),
-                    fontSize = 10.sp
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp
                 )
             }
         }
@@ -993,7 +998,7 @@ internal fun ThemeNightPillCard(
                 .width(48.dp)
                 .height(26.dp)
                 .clip(CircleShape)
-                .background(if (isNight) accent else colors.surfaceAlt)
+                .background(if (isNight) strong else colors.surfaceAlt)
                 .border(1.dp, if (isNight) Color.Transparent else colors.border, CircleShape)
         ) {
             Box(
@@ -1002,7 +1007,7 @@ internal fun ThemeNightPillCard(
                     .offset(x = thumbOffset)
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(if (isNight) colors.onDarkSolid else Color.White)
             )
         }
     }
@@ -1025,7 +1030,7 @@ internal fun TodoSegmentedBarCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.progress
     val total = scopedTodos.size
     val doneCount = scopedTodos.count { it.done }
     val pct = if (total == 0) 0 else ((doneCount * 100f) / total).roundToInt()
@@ -1063,7 +1068,7 @@ internal fun TodoSegmentedBarCard(
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
-                    tint = accent,
+                    tint = strong,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -1077,7 +1082,7 @@ internal fun TodoSegmentedBarCard(
             Text(
                 text = block.title.ifBlank { "할 일" },
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1113,7 +1118,7 @@ internal fun TodoSegmentedBarCard(
                                 .fillMaxWidth()
                                 .fillMaxHeight(fill)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(accent)
+                                .background(strong)
                         )
                     }
                 }
@@ -1131,7 +1136,7 @@ internal fun TodoSegmentedBarCard(
                 "편집에서 체크리스트 스타일로 추가하세요"
             },
             color = colors.muted,
-            fontSize = 11.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1177,7 +1182,7 @@ internal fun TodoCompactSlipCard(
             Text(
                 text = block.title.ifBlank { "할 일" },
                 color = colors.ink,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1193,7 +1198,7 @@ internal fun TodoCompactSlipCard(
                 Text(
                     text = "$remaining",
                     color = colors.darkCardFg,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace
                 )
@@ -1204,7 +1209,7 @@ internal fun TodoCompactSlipCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (scopedTodos.isEmpty()) {
-                Text("항목 없음", color = colors.muted, fontSize = 12.sp)
+                Text("항목 없음", color = colors.muted, fontSize = 14.sp)
             } else {
                 scopedTodos.take(5).forEach { item ->
                     Row(
@@ -1223,12 +1228,12 @@ internal fun TodoCompactSlipCard(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (item.done) colors.muted.copy(alpha = 0.4f) else if (colors.isMatrix) colors.signalRed else colors.accent)
+                                .background(if (item.done) colors.muted.copy(alpha = 0.4f) else colors.ink)
                         )
                         Text(
                             text = item.title,
                             color = if (item.done) colors.muted else colors.ink,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (item.done) FontWeight.Normal else FontWeight.Medium,
                             textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
                             maxLines = 1,
@@ -1243,7 +1248,7 @@ internal fun TodoCompactSlipCard(
         Text(
             text = "남은 항목 ${remaining}개 · 탭해 완료",
             color = colors.muted,
-            fontSize = 10.sp
+            fontSize = 12.sp
         )
     }
 }
@@ -1268,7 +1273,7 @@ internal fun FocusArcRingCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.darkCardFg
     val progress = (remainingSec.toFloat() / totalSec.coerceAtLeast(1)).coerceIn(0f, 1f)
     val animProgress by animateFloatAsState(progress, label = "focus-arc")
     val mm = (remainingSec / 60).toString().padStart(2, '0')
@@ -1297,21 +1302,21 @@ internal fun FocusArcRingCard(
             Text(
                 text = block.subtitle.ifBlank { "FOCUS" },
                 color = colors.darkCardFg.copy(alpha = 0.58f),
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
             Text(
                 text = block.title.ifBlank { "${totalSec / 60}분 집중" },
                 color = colors.darkCardFg,
-                fontSize = if (isHalfWidth) 15.sp else 17.sp,
+                fontSize = if (isHalfWidth) 17.sp else 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = if (running) "$mm:$ss 남음 · 진행 중" else "${remainingSec / 60}분 남음 · 탭해 시작",
-                color = accent,
-                fontSize = 11.sp,
+                color = strong,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1353,7 +1358,7 @@ internal fun FocusArcRingCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = accent,
+                        color = strong,
                         startAngle = -90f,
                         sweepAngle = (360f * animProgress).coerceAtLeast(8f),
                         useCenter = false,
@@ -1392,7 +1397,7 @@ internal fun HabitStreakCalendarCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.darkCardFg
     val monthHeader = remember(today) {
         today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
     }
@@ -1429,20 +1434,20 @@ internal fun HabitStreakCalendarCard(
                 Text(
                     text = block.title.ifBlank { "Habit streak" },
                     color = colors.darkCardFg,
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "연속 ${streak}일 달성 중",
-                    color = accent,
-                    fontSize = 11.sp,
+                    color = strong,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
-            Box(
+            if (block.widthSpan != 1) Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White.copy(alpha = 0.12f))
@@ -1451,7 +1456,7 @@ internal fun HabitStreakCalendarCard(
                 Text(
                     text = monthHeader,
                     color = colors.darkCardFg.copy(alpha = 0.85f),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -1469,14 +1474,13 @@ internal fun HabitStreakCalendarCard(
                         val checked = iso in completedSet
                         val isToday = d == today
                         val bg = when {
-                            isToday && checked -> accent
-                            isToday -> Color.White
-                            checked -> accent
+                            checked -> strong
+                            isToday -> Color.White.copy(alpha = 0.22f)
                             else -> Color.White.copy(alpha = 0.10f)
                         }
                         val fg = when {
-                            isToday && !checked -> Color(0xFF14171F)
-                            checked -> Color.White
+                            checked -> colors.onDarkSolid
+                            isToday -> colors.darkCardFg
                             else -> colors.darkCardFg.copy(alpha = 0.50f)
                         }
                         Box(
@@ -1486,7 +1490,7 @@ internal fun HabitStreakCalendarCard(
                                 .clip(CircleShape)
                                 .background(bg)
                                 .then(
-                                    if (isToday && checked) Modifier.border(2.dp, Color.White, CircleShape)
+                                    if (isToday) Modifier.border(2.dp, if (colors.isMatrix) colors.signalRed else colors.accent, CircleShape)
                                     else Modifier
                                 )
                                 .clickable {
@@ -1498,7 +1502,10 @@ internal fun HabitStreakCalendarCard(
                             Text(
                                 text = "${d.dayOfMonth}",
                                 color = fg,
-                                fontSize = 12.sp,
+                                fontSize = if (block.widthSpan == 1) 12.sp else 14.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -1527,7 +1534,7 @@ internal fun HabitToggleTileCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.solid
     val thumbOffset by animateDpAsState(if (doneToday) 22.dp else 2.dp, label = "habit-sw")
 
     Column(
@@ -1558,13 +1565,13 @@ internal fun HabitToggleTileCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (doneToday) accent else colors.surfaceAlt),
+                    .background(if (doneToday) strong else colors.surfaceAlt),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
-                    tint = if (doneToday) Color.White else colors.muted,
+                    tint = if (doneToday) colors.onSolid else colors.muted,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -1584,7 +1591,7 @@ internal fun HabitToggleTileCard(
             Text(
                 text = block.title.ifBlank { "Gym" },
                 color = colors.ink,
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1592,7 +1599,7 @@ internal fun HabitToggleTileCard(
             Text(
                 text = "${block.subtitle.ifBlank { "매일 루틴" }} · ${streak}일 연속",
                 color = colors.muted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1607,8 +1614,8 @@ internal fun HabitToggleTileCard(
         ) {
             Text(
                 text = if (doneToday) "DONE" else "TODAY",
-                color = if (doneToday) accent else colors.muted,
-                fontSize = 10.sp,
+                color = if (doneToday) strong else colors.muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1617,7 +1624,7 @@ internal fun HabitToggleTileCard(
                     .width(46.dp)
                     .height(24.dp)
                     .clip(CircleShape)
-                    .background(if (doneToday) accent else colors.surfaceAlt)
+                    .background(if (doneToday) strong else colors.surfaceAlt)
                     .border(1.dp, if (doneToday) Color.Transparent else colors.border, CircleShape)
             ) {
                 Box(
@@ -1626,7 +1633,7 @@ internal fun HabitToggleTileCard(
                         .offset(x = thumbOffset)
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(if (doneToday) colors.onSolid else Color.White)
                 )
             }
         }
@@ -1647,7 +1654,7 @@ internal fun HabitGoalRingCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.darkCardFg
     val goal = block.habitGoalDays.coerceAtLeast(1)
     val progress = (streak.toFloat() / goal).coerceIn(0f, 1f)
     val animProgress by animateFloatAsState(progress, label = "habit-ring")
@@ -1675,21 +1682,21 @@ internal fun HabitGoalRingCard(
             Text(
                 text = "HABIT · GOAL ${goal}D",
                 color = colors.darkCardFg.copy(alpha = 0.56f),
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
             Text(
                 text = block.title.ifBlank { "매일 습관" },
                 color = colors.darkCardFg,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "Day $streak / $goal · ${if (doneToday) "오늘 완료" else "탭해 체크"}",
-                color = if (doneToday) accent else colors.darkCardFg.copy(alpha = 0.72f),
-                fontSize = 11.sp,
+                color = if (doneToday) strong else colors.darkCardFg.copy(alpha = 0.72f),
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace
             )
@@ -1720,7 +1727,7 @@ internal fun HabitGoalRingCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = accent,
+                        color = strong,
                         startAngle = -90f,
                         sweepAngle = (360f * animProgress).coerceAtLeast(10f),
                         useCenter = false,
@@ -1732,7 +1739,7 @@ internal fun HabitGoalRingCard(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "달성",
-                    tint = if (doneToday) accent else colors.darkCardFg.copy(alpha = 0.45f),
+                    tint = if (doneToday) strong else colors.darkCardFg.copy(alpha = 0.45f),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -1756,7 +1763,8 @@ internal fun DeviceChargeBlockCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.solid
+    val onFill = if (batteryPct <= LOW_BATTERY_PCT) Color.White else colors.onSolid
     val fillFrac by animateFloatAsState((batteryPct / 100f).coerceIn(0.12f, 1f), label = "bat-blk")
 
     Column(
@@ -1783,7 +1791,7 @@ internal fun DeviceChargeBlockCard(
             Icon(
                 imageVector = Icons.Rounded.Bolt,
                 contentDescription = null,
-                tint = accent,
+                tint = strong,
                 modifier = Modifier.size(20.dp)
             )
             Text(
@@ -1798,9 +1806,9 @@ internal fun DeviceChargeBlockCard(
         Spacer(Modifier.height(6.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("0%", color = colors.muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text("RAM $ramUsedPct%", color = colors.muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text("100%", color = colors.muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text("0%", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text("RAM $ramUsedPct%", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text("100%", color = colors.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
 
         Spacer(Modifier.height(6.dp))
@@ -1820,24 +1828,26 @@ internal fun DeviceChargeBlockCard(
                     .clip(RoundedCornerShape(15.dp))
                     .background(
                         Brush.horizontalGradient(
-                            listOf(accent, accent.copy(alpha = 0.82f))
+                            listOf(strong, strong.copy(alpha = 0.82f))
                         )
                     )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.BottomStart
-            ) {
-                Column {
+            )
+            // A short fill has no room for the words, so they stand beside it.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                val beside = maxWidth * fillFrac < 88.dp
+                val words = if (beside) colors.ink else onFill
+                Column(Modifier.align(Alignment.BottomStart).padding(start = (if (beside) maxWidth * fillFrac else 0.dp) + 10.dp, bottom = 8.dp)) {
                     Text(
                         text = if (isCharging) "Charging" else "Battery",
-                        color = Color.White,
-                        fontSize = 11.sp,
+                        color = words,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                     Text(
                         text = if (isCharging) "FAST PWR" else "NOMINAL",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 9.sp,
+                        color = words.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1
                     )
@@ -1859,7 +1869,7 @@ internal fun DeviceRadialGaugeCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.darkCardFg
     val sweep by animateFloatAsState((batteryPct / 100f) * 300f, label = "turbine-bat")
 
     Column(
@@ -1886,14 +1896,14 @@ internal fun DeviceRadialGaugeCard(
             Text(
                 text = "⚡ $batteryPct%",
                 color = colors.darkCardFg,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace
             )
             Text(
                 text = "${storageFreeGb}GB",
                 color = colors.darkCardFg.copy(alpha = 0.55f),
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
             )
         }
@@ -1919,7 +1929,7 @@ internal fun DeviceRadialGaugeCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = accent,
+                        color = strong,
                         startAngle = 120f,
                         sweepAngle = sweep.coerceAtLeast(12f),
                         useCenter = false,
@@ -1931,7 +1941,7 @@ internal fun DeviceRadialGaugeCard(
                 Icon(
                     imageVector = Icons.Rounded.Bolt,
                     contentDescription = "전원",
-                    tint = accent,
+                    tint = strong,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -1944,12 +1954,12 @@ internal fun DeviceRadialGaugeCard(
             Text(
                 text = if (isCharging) "Charging..." else "Power OK",
                 color = colors.darkCardFg.copy(alpha = 0.65f),
-                fontSize = 10.sp
+                fontSize = 12.sp
             )
             Text(
-                text = if (batteryPct <= 20) "LOW" else "SYS",
-                color = if (batteryPct <= 20) accent else colors.darkCardFg.copy(alpha = 0.55f),
-                fontSize = 10.sp,
+                text = if (batteryPct <= LOW_BATTERY_PCT) "LOW" else "SYS",
+                color = if (batteryPct <= LOW_BATTERY_PCT) strong else colors.darkCardFg.copy(alpha = 0.55f),
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
             )
@@ -1974,7 +1984,6 @@ internal fun ProjectTrackerCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
     val isDarkCard = block.cardStyle == CardStyle.DARK
     val bg = when (block.cardStyle) {
         CardStyle.DARK -> colors.darkCard
@@ -1986,6 +1995,7 @@ internal fun ProjectTrackerCard(
         CardStyle.ACCENT -> colors.accentFg
         CardStyle.LIGHT -> colors.ink
     }
+    val strong = fg
     val subFg = fg.copy(alpha = 0.62f)
 
     val total = block.projectSteps.size
@@ -2019,14 +2029,14 @@ internal fun ProjectTrackerCard(
                 Text(
                     text = block.subtitle.takeUnless { it.isBlank() || it == "PROJECT" } ?: "프로젝트",
                     color = subFg,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = block.title.ifBlank { "프로젝트 진행률" },
                     color = fg,
-                    fontSize = if (isHalfWidth) 16.sp else 20.sp,
+                    fontSize = if (isHalfWidth) 17.sp else 21.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -2062,7 +2072,7 @@ internal fun ProjectTrackerCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = if (isDarkCard) Color.White else accent,
+                        color = strong,
                         startAngle = -90f,
                         sweepAngle = (360f * animFrac).coerceAtLeast(if (done > 0) 14f else 0f),
                         useCenter = false,
@@ -2074,7 +2084,7 @@ internal fun ProjectTrackerCard(
                 Text(
                     text = "$pct%",
                     color = fg,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace
                 )
@@ -2099,12 +2109,13 @@ internal fun ProjectTrackerCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
-            Column {
-                Text("완료", color = subFg, fontSize = 10.sp)
+            // The ring above already shows the share that is done.
+            if (!isHalfWidth) Column {
+                Text("완료", color = subFg, fontSize = 12.sp)
                 Text(
                     text = "$done / $total",
                     color = fg,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -2113,7 +2124,7 @@ internal fun ProjectTrackerCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .padding(start = if (isHalfWidth) 0.dp else 12.dp, end = if (isHalfWidth) 6.dp else 12.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
                         if (nextStep != null) {
@@ -2122,11 +2133,11 @@ internal fun ProjectTrackerCard(
                         } else onConfigure()
                     }
             ) {
-                Text(if (nextStep != null) "다음 단계 (탭해 완료)" else "상태", color = subFg, fontSize = 10.sp)
+                Text(if (nextStep == null) "상태" else if (isHalfWidth) "다음 단계" else "다음 단계 (탭해 완료)", color = subFg, fontSize = 12.sp, maxLines = 1)
                 Text(
                     text = nextStep?.title ?: if (total > 0) "모든 단계 완료 ✓" else "단계 추가하기",
                     color = fg,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2135,11 +2146,11 @@ internal fun ProjectTrackerCard(
 
             if (block.projectDueLabel.isNotBlank()) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("마감", color = subFg, fontSize = 10.sp)
+                    Text("마감", color = subFg, fontSize = 12.sp)
                     Text(
                         text = block.projectDueLabel,
-                        color = accent,
-                        fontSize = 13.sp,
+                        color = strong,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
@@ -2252,7 +2263,7 @@ internal fun UpNextTimelineCard(
                 Text(
                     text = block.title.ifBlank { "오늘 타임라인" },
                     color = subFg,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2260,7 +2271,7 @@ internal fun UpNextTimelineCard(
                 Text(
                     text = todayDate.format(DateTimeFormatter.ofPattern("EEEE · M월 d일", Locale.KOREAN)),
                     color = fg,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -2283,7 +2294,7 @@ internal fun UpNextTimelineCard(
                 )
                 val nowX = 6f + (size.width - 12f) * nowFrac
                 drawLine(
-                    color = accent,
+                    color = fg.copy(alpha = 0.72f),
                     start = Offset(6f, cy),
                     end = Offset(nowX, cy),
                     strokeWidth = 5f,
@@ -2292,7 +2303,7 @@ internal fun UpNextTimelineCard(
                 eventFracs.forEach { f ->
                     val ex = 6f + (size.width - 12f) * f
                     drawCircle(
-                        color = if (f <= nowFrac) accent else fg.copy(alpha = 0.45f),
+                        color = if (f <= nowFrac) fg else fg.copy(alpha = 0.45f),
                         radius = 6f,
                         center = Offset(ex, cy)
                     )
@@ -2305,7 +2316,7 @@ internal fun UpNextTimelineCard(
             Spacer(Modifier.height(12.dp))
 
             if (!hasPermission) {
-                Text("탭해 캘린더 권한 허용", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("탭해 캘린더 권한 허용", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2313,11 +2324,11 @@ internal fun UpNextTimelineCard(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Column {
-                        Text("다음 일정", color = subFg, fontSize = 10.sp)
+                        Text("다음 일정", color = subFg, fontSize = 12.sp)
                         Text(
                             text = eventTimeText,
                             color = fg,
-                            fontSize = 18.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
                         )
@@ -2326,13 +2337,13 @@ internal fun UpNextTimelineCard(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(accent)
+                                .background(fg)
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = nextEvent.title,
-                                color = Color.White,
-                                fontSize = 10.sp,
+                                color = bg,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2362,11 +2373,11 @@ internal fun UpNextTimelineCard(
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(Icons.Rounded.Schedule, null, tint = accent, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.Schedule, null, tint = subFg, modifier = Modifier.size(13.dp))
                     Text(
                         text = block.subtitle.ifBlank { "UP NEXT" },
                         color = subFg,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -2375,7 +2386,7 @@ internal fun UpNextTimelineCard(
                 Text(
                     text = if (!hasPermission) "권한 필요" else countdownLabel,
                     color = fg,
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2385,7 +2396,7 @@ internal fun UpNextTimelineCard(
             Spacer(Modifier.height(14.dp))
 
             if (!hasPermission) {
-                Text("탭해 캘린더 연동하기", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("탭해 캘린더 연동하기", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2395,15 +2406,15 @@ internal fun UpNextTimelineCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = eventTimeText,
-                            color = accent,
-                            fontSize = 11.sp,
+                            color = fg,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
                             text = nextEvent?.title ?: "여유로운 하루입니다",
                             color = fg,
-                            fontSize = 15.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -2413,7 +2424,7 @@ internal fun UpNextTimelineCard(
                         Text(
                             text = "+${todayEvents.size - 1}",
                             color = subFg,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
@@ -2440,7 +2451,7 @@ internal fun MetricCounterCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val accent = if (colors.isMatrix) colors.signalRed else colors.accent
+    val strong = colors.solid
     val target = block.metricTarget.coerceAtLeast(1)
     val value = block.metricValue.coerceAtLeast(0)
     val step = block.metricStep.coerceAtLeast(1)
@@ -2480,7 +2491,7 @@ internal fun MetricCounterCard(
                         Text(
                             text = block.title.ifBlank { "PERFORMANCE" }.uppercase(),
                             color = colors.darkCardFg,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
@@ -2489,7 +2500,7 @@ internal fun MetricCounterCard(
                         Text(
                             text = "$formattedVal / $target ${block.metricUnit}",
                             color = colors.darkCardFg.copy(alpha = 0.56f),
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -2512,7 +2523,7 @@ internal fun MetricCounterCard(
 
                 Text(
                     text = "$pct%",
-                    color = accent,
+                    color = colors.darkCardFg,
                     fontSize = 40.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
@@ -2522,7 +2533,7 @@ internal fun MetricCounterCard(
                 Text(
                     text = "탭하면 +$step ${block.metricUnit}",
                     color = colors.darkCardFg.copy(alpha = 0.52f),
-                    fontSize = 10.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -2554,7 +2565,7 @@ internal fun MetricCounterCard(
                         Text(
                             text = block.title.ifBlank { "목표 카운터" },
                             color = colors.ink,
-                            fontSize = 15.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2562,7 +2573,7 @@ internal fun MetricCounterCard(
                         Text(
                             text = "$formattedVal / $target ${block.metricUnit} ($pct%)",
                             color = colors.muted,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -2579,10 +2590,10 @@ internal fun MetricCounterCard(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(accent)
+                                .background(strong)
                                 .clickable { onAdjust(step) },
                             contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Rounded.Add, "증가", tint = Color.White, modifier = Modifier.size(15.dp)) }
+                        ) { Icon(Icons.Rounded.Add, "증가", tint = colors.onSolid, modifier = Modifier.size(15.dp)) }
                     }
                 }
 
@@ -2600,7 +2611,7 @@ internal fun MetricCounterCard(
                             .fillMaxWidth(animFrac.coerceAtLeast(0.04f))
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(accent)
+                            .background(strong)
                     )
                 }
             }
@@ -2647,7 +2658,7 @@ internal fun MetricCounterCard(
                             style = Stroke(width = sw, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = accent,
+                            color = strong,
                             startAngle = 180f,
                             sweepAngle = (180f * animFrac).coerceAtLeast(10f),
                             useCenter = false,
@@ -2667,7 +2678,7 @@ internal fun MetricCounterCard(
                         Text(
                             text = block.metricUnit.ifBlank { block.title.ifBlank { "GOAL" } },
                             color = colors.muted,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2696,7 +2707,7 @@ internal fun MetricCounterCard(
                     Text(
                         text = block.title.ifBlank { "$pct%" },
                         color = colors.muted,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2706,13 +2717,13 @@ internal fun MetricCounterCard(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(accent)
+                            .background(strong)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onAdjust(step)
                             },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Rounded.Add, "증가", tint = Color.White, modifier = Modifier.size(15.dp)) }
+                    ) { Icon(Icons.Rounded.Add, "증가", tint = colors.onSolid, modifier = Modifier.size(15.dp)) }
                 }
             }
         }

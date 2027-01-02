@@ -11,6 +11,8 @@ enum class AvatarCharacter(
     val assets: String,
     val defaultName: String,
     val summaryKr: String,
+    /** What the character knows itself to be. */
+    val self: String,
     /** How the character looks, told to the AI so that it knows its own face. */
     val looks: String,
     val shortLooks: String,
@@ -20,12 +22,14 @@ enum class AvatarCharacter(
 ) {
     /** Her voice follows the common setting, as it always has. */
     MORI(
-        "mori_b4", "모리", "긴 검은 머리 · 하늘색 니트",
+        "mori_b4", "모리", "20대 여성 · 긴 검은 머리",
+        "20대 여성",
         "긴 검은 머리에 하늘색 니트를 입고 작은 하트 목걸이를 했다.", "긴 검은 머리, 하늘색 니트.", false, "", ""
     ),
     DOYUN(
-        "doyun_b4", "도윤", "짧은 검은 머리 · 흰 티셔츠",
-        "짧은 검은 머리의 남자이고 흰 티셔츠를 입었다.", "짧은 검은 머리의 남자, 흰 티셔츠.", true, "Achird", "cedar"
+        "doyun_b4", "도윤", "20대 남성 · 짧은 검은 머리",
+        "20대 남성",
+        "짧은 검은 머리에 흰 티셔츠를 입었다.", "짧은 검은 머리, 흰 티셔츠.", true, "Achird", "cedar"
     );
 
     /** The voice used until the user picks one; blank means the common voice setting. */

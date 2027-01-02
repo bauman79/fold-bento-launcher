@@ -69,6 +69,17 @@ class V450PersonaTest {
         assertEquals("모모", stale.withAvatarUpdate(stale[1].withCharacter(MORI))[1].avatarName)
     }
 
+    @Test fun eachFriendKnowsItsGenderAndAge() {
+        listOf(MORI to "20대 여성", DOYUN to "20대 남성").forEach { (who, self) ->
+            val other = if (who == MORI) "남성" else "여성"
+            listOf(AvatarPersona.cloudClause(character = who), AvatarPersona.localClause(null, who)).forEach {
+                assertTrue(it, self in it && other !in it)
+            }
+            // Being a character does not change the honest answer about being an AI.
+            assertTrue("AI 친구라고 솔직히" in AvatarPersona.cloudClause(character = who))
+        }
+    }
+
     @Test fun aNewWidgetBringsTheMissingFriend() {
         val one = listOf(card("a").copy(moriPersonaName = "모모"))
         assertEquals(DOYUN, one.characterForNewWidget(FoldMode.MAIN))
