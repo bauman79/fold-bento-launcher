@@ -61,7 +61,9 @@ public enum MoriGesture {
                 float er=hump(min(.999f,t/.46f),.20f,.70f)*(t<.46f?1:0)*k,el=t>.42f?hump(min(.999f,(t-.42f)/.54f),.20f,.70f)*k:0;
                 out[YAW]+=.100f*(r-l);out[SIDE]+=r-l;out[GAZE_X]+=5f*(er-el);break;
             }
-            case LOOK_DOWN: e=hump(t,.22f,.80f)*k;out[DOWN]+=e;out[PITCH]+=.02f*e;break;
+            case LOOK_DOWN: e=hump(t,.22f,.80f)*k;out[DOWN]+=e;out[PITCH]+=.02f*e;
+                // People blink as their eyes travel down to a page and back.
+                out[BLINK]+=hump(max(0f,min(1f,(t-.055f)/.11f)),.34f,.60f)+hump(max(0f,min(1f,(t-.845f)/.11f)),.34f,.60f);break;
             case YAWN: {
                 // A small, held-back yawn: a slow breath in through a narrow round mouth, eyes shut only at the top.
                 // The lids move as fast as a blink: resting half closed shows the white under the iris.

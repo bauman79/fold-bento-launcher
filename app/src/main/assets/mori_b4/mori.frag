@@ -464,9 +464,10 @@ void main(){
   float edge=s(3.,13.,n.y)*s(40.,85.,n.x)*(1.-s(945.,989.,n.x))*(1.-s(800.,925.,n.y));
   float lid=p.blink>1.5?min1(p.blink-2.):p.blink,R=eyeWindow(n.x,n.y,627.,422.),L=eyeWindow(n.x,n.y,428.,428.);
   // To the side her own eyes keep looking and blinking. Reading, the lowered lids come from the photograph.
-  float eyes=max(R,L)*(side==2?s(0.,.35,lid):1.);
+  float eyes=max(R,L)*(side==2?s(.4,.8,lid):1.);
   float talk=s(.25,2.2,p.gap+2.*p.purse)*(1.-s(.72,1.15,length((n-vec2(534.,632.))/vec2(104.,66.))));
-  float mood1=min1(any)*(1.-s(.78,1.,length((n-vec2(535.,500.))/vec2(232.,275.))));
+  // Any expression at all is the drawn face's: half a smile over a calm photograph would show two mouths.
+  float mood1=s(0.,.22,any)*(1.-s(.78,1.,length((n-vec2(535.,500.))/vec2(232.,275.))))*(side==2?1.-max(R,L):1.);
   float a=s(0.,1.,away)*edge*(1.-eyes)*(1.-talk)*(1.-mood1);
   col=mx(col,f.light*textureLod(turns,cell(side,there+(1.-away)*headWay(side,n)),0.).rgb*255.,a);
  }

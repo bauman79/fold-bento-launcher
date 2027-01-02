@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 56`, `versionName = "4.9.0"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 57`, `versionName = "4.10.0"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -32,7 +32,7 @@ fold-bento-launcher/
 │       ├── main/
 │       │   ├── assets/scenery/          # 3D 풍경 7곳의 입체 모형 (tools/diorama 로 만듦)
 │       │   ├── assets/samurai/          # 사무라이 자세 그림 31장 (tools/samurai 로 만듦)
-│       │   ├── assets/mori_b4/          # neutral.png, face.png, lips.png, motion.f32, mori.vert, mori.frag
+│       │   ├── assets/mori_b4/          # neutral.png, face.png, lips.png, motion.f32, mori.vert, mori.frag, turns.webp/f16 · hand.webp (tools/mori 로 만듦)
 │       │   └── java/
 │       │       ├── com/personal/foldbento/
 │       │       │   ├── MainActivity.kt          # 홈 루트 화면, 벤토 그리드, 시트/배너 연결
@@ -53,7 +53,7 @@ fold-bento-launcher/
 │       │           ├── MoriTurn.java            # PCM16 에너지·대역 기반 립싱크 큐
 │       │           └── MoriTapGate.java         # 더블탭 판정 가드
 │       └── test/java/com/personal/foldbento/    # JUnit 단위 테스트 (178개 테스트)
-├── tools/                               # 앱에 들어가지 않는 제작 도구 (Python): 3D 모형, 사무라이 그림 오리기
+├── tools/                               # 앱에 들어가지 않는 제작 도구 (Python): 3D 모형, 사무라이 그림 오리기, 모리의 고개·손 사진
 ├── checks/
 │   ├── MotionChecks.java                # 모리 B4 JVM 계약 검사 원본 (PASS 25)
 │   ├── Run.txt                          # 원본 패키지 제작 시 실행 기록 (Java + Mesa GL)
@@ -105,7 +105,7 @@ fold-bento-launcher/
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
 ```
-(`v4.9.0` 기준 `214 tests completed, 0 failed`)
+(`v4.10.0` 기준 `217 tests completed, 0 failed`)
 
 ### 4-2. 모리 B4 `MotionChecks.java` JVM 계약 검사 (PASS 25 기준)
 필요 파일:
