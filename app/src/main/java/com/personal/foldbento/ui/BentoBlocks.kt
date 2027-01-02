@@ -65,6 +65,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +85,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -150,6 +152,9 @@ import com.personal.foldbento.model.TodoItem
 import com.personal.foldbento.model.TodoSource
 import com.personal.foldbento.model.WeatherDisplayStyle
 import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.theme.LocalWidgetPoint
+import com.personal.foldbento.theme.onPointOr
+import com.personal.foldbento.theme.pointOr
 import com.personal.foldbento.theme.LOW_BATTERY_PCT
 import com.personal.foldbento.theme.isDdayUrgent
 import com.personal.foldbento.widget.WidgetHostManager
@@ -248,7 +253,9 @@ fun BentoBlockContainer(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val outerShape = RoundedCornerShape(if (block.widthSpan == 0) 16.dp else colors.cardRadius)
+    val cut = hasCutCorners(block)
+    val radius = if (block.widthSpan == 0) 16.dp else colors.cardRadius
+    val outerShape = remember(colors.isMatrix, cut, radius) { aulumuCardShape(colors.isMatrix, chamfer = cut, radiusDp = radius) }
 
     val dragScale by animateFloatAsState(
         targetValue = if (isDraggingBlock) 1.025f else 1f,
@@ -277,7 +284,8 @@ fun BentoBlockContainer(
                 if (editMode) {
                     Modifier.border(
                         width = if (isDraggingBlock || isSelected) 2.4.dp else 1.2.dp,
-                        color = if (isDraggingBlock || isSelected) colors.accent else colors.ink.copy(alpha = 0.22f),
+                        // Opaque: a see-through border comes out fainter on a cut corner shape than on a round one.
+                        color = if (isDraggingBlock || isSelected) colors.accent else colors.ink.copy(alpha = 0.28f).compositeOver(colors.bg),
                         shape = outerShape
                     )
                 } else {
@@ -293,7 +301,7 @@ fun BentoBlockContainer(
     ) {
         val cardFill = if (matchRowHeight) Modifier.fillMaxHeight() else Modifier
 
-        when (block.type) {
+        CompositionLocalProvider(LocalWidgetPoint provides block.pointOn) { when (block.type) {
             BlockType.CUSTOM_TITLE -> CustomTitleCard(
                 block = block,
                 isHalfWidth = isHalfWidth,
@@ -562,7 +570,7 @@ fun BentoBlockContainer(
                 onCopyFeedback = onCopyFeedback,
                 onLongPress = onLongPressEnterEdit
             )
-        }
+        } }
 
         // Floating Corner Edit Overlay (Zero Layout Jump!)
         if (editMode) {
@@ -655,6 +663,14 @@ fun BentoBlockContainer(
             }
         }
     }
+}
+
+/** Widgets drawn with [aulumuCardShape]'s cut corners in the matrix style. */
+private fun hasCutCorners(block: DashboardBlock): Boolean = when (block.type) {
+    BlockType.CLOCK_DATE -> block.clockDisplayStyle == ClockDisplayStyle.DIGITAL_TELEMETRY
+    BlockType.FOCUS_TIMER -> block.focusTimerStyle == FocusTimerStyle.DIGITAL_TIMER
+    BlockType.DEVICE_STATS -> block.deviceStatsStyle == DeviceStatsStyle.TELEMETRY_BARS
+    else -> false
 }
 
 private fun aulumuCardShape(isMatrix: Boolean, chamfer: Boolean = false, radiusDp: Dp): Shape {
@@ -1341,7 +1357,8 @@ private fun ClockDateWidgetCard(
                         contentAlignment = Alignment.Center
                     ) {
                         val trackColor = if (colors.isDark) Color(0xFF2D313A) else Color(0xFFC0C4CC)
-                        val arcColor = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.progress
+                        val low = batteryPct <= LOW_BATTERY_PCT
+                        val arcColor = if (low) colors.signalRed else pointOr(colors.progress, colors.surface)
                         val wellBg = Color(0xFF15171B)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val ringWidth = 26f
@@ -1356,7 +1373,8 @@ private fun ClockDateWidgetCard(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "$batteryPct%",
-                                color = Color(0xFFF3F5F7),
+                                // A ring that is always red cannot warn, so then the number does.
+                                color = if (low && LocalWidgetPoint.current) Color(0xFFFF6B61) else Color(0xFFF3F5F7),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFamily = FontFamily.Monospace
@@ -1534,14 +1552,14 @@ private fun MediaPlayerWidgetCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(colors.solid)
+                        .background(pointOr(colors.solid, colors.surface))
                         .clickable(onClick = triggerPlayPause),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "재생/일시정지",
-                        tint = colors.onSolid,
+                        tint = onPointOr(colors.onSolid, colors.surface),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1598,14 +1616,14 @@ private fun MediaPlayerWidgetCard(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(colors.solid)
+                            .background(pointOr(colors.solid, colors.surface))
                             .clickable(onClick = triggerPlayPause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "재생/일시정지",
-                            tint = colors.onSolid,
+                            tint = onPointOr(colors.onSolid, colors.surface),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -3913,7 +3931,7 @@ private fun TodoBentoCard(
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                color = colors.progress,
+                color = pointOr(colors.progress, colors.surface),
                 trackColor = colors.surfaceAlt,
                 drawStopIndicator = {}
             )
@@ -4603,7 +4621,7 @@ private fun FocusTimerCard(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(colors.darkCardFg)
+                                        .background(pointOr(colors.darkCardFg, colors.darkCard))
                                         .clickable {
                                             silenceAlert()
                                             if (timerRemainingSec == 0) timerRemainingSec = timerTotalSec
@@ -4614,7 +4632,7 @@ private fun FocusTimerCard(
                                     Icon(
                                         if (timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         null,
-                                        tint = colors.onDarkSolid,
+                                        tint = onPointOr(colors.onDarkSolid, colors.darkCard),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -4694,7 +4712,7 @@ private fun FocusTimerCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (alarmArmed) colors.darkCardFg else Color.White.copy(alpha = 0.14f))
+                                        .background(if (alarmArmed) pointOr(colors.darkCardFg, colors.darkCard) else Color.White.copy(alpha = 0.14f))
                                         .clickable {
                                             silenceAlert()
                                             alarmArmed = !alarmArmed
@@ -4704,7 +4722,7 @@ private fun FocusTimerCard(
                                 ) {
                                     Text(
                                         text = if (alarmArmed) "ON" else "OFF",
-                                        color = if (alarmArmed) colors.onDarkSolid else colors.darkCardFg,
+                                        color = if (alarmArmed) onPointOr(colors.onDarkSolid, colors.darkCard) else colors.darkCardFg,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
@@ -4808,7 +4826,7 @@ private fun FocusTimerCard(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(colors.darkCardFg)
+                                        .background(pointOr(colors.darkCardFg, colors.darkCard))
                                         .clickable {
                                             silenceAlert()
                                             swRunning = !swRunning
@@ -4818,7 +4836,7 @@ private fun FocusTimerCard(
                                     Icon(
                                         if (swRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         null,
-                                        tint = colors.onDarkSolid,
+                                        tint = onPointOr(colors.onDarkSolid, colors.darkCard),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -5366,7 +5384,7 @@ private fun HabitTrackerCard(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (doneToday) colors.solid else colors.surfaceAlt)
+                    .background(if (doneToday) pointOr(colors.solid, colors.surface) else colors.surfaceAlt)
                     .border(1.dp, if (doneToday) Color.Transparent else colors.border, CircleShape)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -5378,12 +5396,12 @@ private fun HabitTrackerCard(
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "오늘 완료",
-                        tint = if (doneToday) colors.onSolid else colors.ink,
+                        tint = if (doneToday) onPointOr(colors.onSolid, colors.surface) else colors.ink,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (doneToday) "완료" else "체크",
-                        color = if (doneToday) colors.onSolid else colors.ink,
+                        color = if (doneToday) onPointOr(colors.onSolid, colors.surface) else colors.ink,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -5512,11 +5530,11 @@ private fun DeviceStatsCard(
     }
 
     @Composable
-    fun TelemetryBar(label: String, valueText: String, pct: Int, barColor: Color) {
+    fun TelemetryBar(label: String, valueText: String, pct: Int, barColor: Color, valueColor: Color = colors.ink) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(label, color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
-                Text(valueText, color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text(valueText, color = valueColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             Box(
                 modifier = Modifier
@@ -5581,7 +5599,8 @@ private fun DeviceStatsCard(
                 label = if (isCharging) "PWR ⚡" else "PWR",
                 valueText = "$batteryPct%",
                 pct = batteryPct,
-                barColor = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.progress
+                barColor = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else pointOr(colors.progress, colors.surface),
+                valueColor = if (batteryPct <= LOW_BATTERY_PCT && LocalWidgetPoint.current) colors.signalRed else colors.ink
             )
             TelemetryBar(
                 label = "RAM",

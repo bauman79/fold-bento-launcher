@@ -90,6 +90,8 @@ import com.personal.foldbento.model.MetricDisplayStyle
 import com.personal.foldbento.model.TodoItem
 import com.personal.foldbento.model.UpNextDisplayStyle
 import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.theme.onPointOr
+import com.personal.foldbento.theme.pointOr
 import com.personal.foldbento.theme.LOW_BATTERY_PCT
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -699,7 +701,7 @@ internal fun MediaEqualizerCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val strong = colors.darkCardFg
+    val strong = pointOr(colors.darkCardFg, colors.darkCard)
 
     val phase = playingPhase(isPlaying, 1400)
 
@@ -800,7 +802,7 @@ internal fun MediaEqualizerCard(
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "재생/일시정지",
-                        tint = colors.onDarkSolid,
+                        tint = onPointOr(colors.onDarkSolid, colors.darkCard),
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -832,7 +834,7 @@ internal fun MediaWaveformSlimCard(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
-    val strong = colors.darkCardFg
+    val strong = pointOr(colors.darkCardFg, colors.darkCard)
     val waveShift = playingPhase(isPlaying, 1600)
 
     Row(
@@ -863,7 +865,7 @@ internal fun MediaWaveformSlimCard(
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = "재생",
-                tint = colors.onDarkSolid,
+                tint = onPointOr(colors.onDarkSolid, colors.darkCard),
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -1118,7 +1120,7 @@ internal fun TodoSegmentedBarCard(
                                 .fillMaxWidth()
                                 .fillMaxHeight(fill)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(strong)
+                                .background(pointOr(strong, colors.surface))
                         )
                     }
                 }
@@ -1274,6 +1276,7 @@ internal fun FocusArcRingCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val strong = colors.darkCardFg
+    val point = pointOr(strong, colors.darkCard)
     val progress = (remainingSec.toFloat() / totalSec.coerceAtLeast(1)).coerceIn(0f, 1f)
     val animProgress by animateFloatAsState(progress, label = "focus-arc")
     val mm = (remainingSec / 60).toString().padStart(2, '0')
@@ -1358,7 +1361,7 @@ internal fun FocusArcRingCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = strong,
+                        color = point,
                         startAngle = -90f,
                         sweepAngle = (360f * animProgress).coerceAtLeast(8f),
                         useCenter = false,
@@ -1441,7 +1444,7 @@ internal fun HabitStreakCalendarCard(
                 )
                 Text(
                     text = "연속 ${streak}일 달성 중",
-                    color = strong,
+                    color = pointOr(strong, colors.darkCard),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
@@ -1624,7 +1627,7 @@ internal fun HabitToggleTileCard(
                     .width(46.dp)
                     .height(24.dp)
                     .clip(CircleShape)
-                    .background(if (doneToday) strong else colors.surfaceAlt)
+                    .background(if (doneToday) pointOr(strong, colors.surface) else colors.surfaceAlt)
                     .border(1.dp, if (doneToday) Color.Transparent else colors.border, CircleShape)
             ) {
                 Box(
@@ -1633,7 +1636,7 @@ internal fun HabitToggleTileCard(
                         .offset(x = thumbOffset)
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(if (doneToday) colors.onSolid else Color.White)
+                        .background(if (doneToday) onPointOr(colors.onSolid, colors.surface) else Color.White)
                 )
             }
         }
@@ -1655,6 +1658,7 @@ internal fun HabitGoalRingCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val strong = colors.darkCardFg
+    val point = pointOr(strong, colors.darkCard)
     val goal = block.habitGoalDays.coerceAtLeast(1)
     val progress = (streak.toFloat() / goal).coerceIn(0f, 1f)
     val animProgress by animateFloatAsState(progress, label = "habit-ring")
@@ -1727,7 +1731,7 @@ internal fun HabitGoalRingCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = strong,
+                        color = point,
                         startAngle = -90f,
                         sweepAngle = (360f * animProgress).coerceAtLeast(10f),
                         useCenter = false,
@@ -1791,7 +1795,7 @@ internal fun DeviceChargeBlockCard(
             Icon(
                 imageVector = Icons.Rounded.Bolt,
                 contentDescription = null,
-                tint = strong,
+                tint = if (batteryPct <= LOW_BATTERY_PCT) strong else pointOr(strong, colors.surface),
                 modifier = Modifier.size(20.dp)
             )
             Text(
@@ -1870,6 +1874,7 @@ internal fun DeviceRadialGaugeCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val strong = if (batteryPct <= LOW_BATTERY_PCT) colors.signalRed else colors.darkCardFg
+    val point = if (batteryPct <= LOW_BATTERY_PCT) strong else pointOr(strong, colors.darkCard)
     val sweep by animateFloatAsState((batteryPct / 100f) * 300f, label = "turbine-bat")
 
     Column(
@@ -1929,7 +1934,7 @@ internal fun DeviceRadialGaugeCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = strong,
+                        color = point,
                         startAngle = 120f,
                         sweepAngle = sweep.coerceAtLeast(12f),
                         useCenter = false,
@@ -1996,6 +2001,7 @@ internal fun ProjectTrackerCard(
         CardStyle.LIGHT -> colors.ink
     }
     val strong = fg
+    val point = pointOr(strong, bg)
     val subFg = fg.copy(alpha = 0.62f)
 
     val total = block.projectSteps.size
@@ -2072,7 +2078,7 @@ internal fun ProjectTrackerCard(
                         style = Stroke(width = sw, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = strong,
+                        color = point,
                         startAngle = -90f,
                         sweepAngle = (360f * animFrac).coerceAtLeast(if (done > 0) 14f else 0f),
                         useCenter = false,
@@ -2452,6 +2458,7 @@ internal fun MetricCounterCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val strong = colors.solid
+    val point = pointOr(strong, colors.surface)
     val target = block.metricTarget.coerceAtLeast(1)
     val value = block.metricValue.coerceAtLeast(0)
     val step = block.metricStep.coerceAtLeast(1)
@@ -2523,7 +2530,7 @@ internal fun MetricCounterCard(
 
                 Text(
                     text = "$pct%",
-                    color = colors.darkCardFg,
+                    color = pointOr(colors.darkCardFg, colors.darkCard),
                     fontSize = 40.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
@@ -2611,7 +2618,7 @@ internal fun MetricCounterCard(
                             .fillMaxWidth(animFrac.coerceAtLeast(0.04f))
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(strong)
+                            .background(point)
                     )
                 }
             }
@@ -2658,7 +2665,7 @@ internal fun MetricCounterCard(
                             style = Stroke(width = sw, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = strong,
+                            color = point,
                             startAngle = 180f,
                             sweepAngle = (180f * animFrac).coerceAtLeast(10f),
                             useCenter = false,

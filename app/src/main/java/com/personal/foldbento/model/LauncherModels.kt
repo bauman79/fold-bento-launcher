@@ -169,6 +169,10 @@ enum class CardSpacingMode(val label: String, val gapDp: Int) {
     RELAXED("여유", 16)
 }
 
+/** The one spot of a widget that may carry the point colour. */
+@Serializable
+enum class WidgetPoint { CALM, COLOR }
+
 @Serializable
 enum class CardStyle(val label: String) {
     LIGHT("라이트"),
@@ -377,8 +381,29 @@ data class DashboardBlock(
     // VOICE_MEMO_CARD
     val voiceMemoEntries: List<VoiceMemoEntry> = emptyList(),
     /** Folded to a small half-width tile; see [isCollapsed]. */
-    val collapsed: Boolean = false
+    val collapsed: Boolean = false,
+    /** null = not chosen in the editor yet; see [pointOn]. */
+    val point: WidgetPoint? = null
 ) {
+    /** Whether the widget, as it is set up now, has a spot for the point colour. */
+    val hasPoint: Boolean
+        get() = when (type) {
+            // Only the wide digital clock draws the battery ring.
+            BlockType.CLOCK_DATE -> clockDisplayStyle == ClockDisplayStyle.DIGITAL_TELEMETRY && widthSpan >= 2
+            BlockType.TODO_CARD -> todoSource == TodoSource.BUILTIN && todoDisplayStyle != TodoDisplayStyle.COMPACT_SLIP
+            BlockType.PROJECT_TRACKER -> cardStyle != CardStyle.ACCENT
+            BlockType.MEDIA_PLAYER, BlockType.FOCUS_TIMER, BlockType.HABIT_TRACKER,
+            BlockType.DEVICE_STATS, BlockType.METRIC_COUNTER -> true
+            else -> false
+        }
+
+    /** The clock and the player start calm; the others start with their point. */
+    val pointOn: Boolean
+        get() = hasPoint && when (point) {
+            null -> type != BlockType.CLOCK_DATE && type != BlockType.MEDIA_PLAYER
+            else -> point == WidgetPoint.COLOR
+        }
+
     /** Only widgets that are opened when needed can be folded. */
     fun isCollapsed(): Boolean = collapsed && type.canCollapse
 

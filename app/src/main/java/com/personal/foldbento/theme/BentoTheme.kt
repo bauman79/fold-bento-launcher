@@ -15,10 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,9 +75,42 @@ data class BentoColors(
     val onDarkSolid: Color get() = Color(0xFF14171B)
     /** Filled part of a progress bar or ring on a [surface] card. */
     val progress: Color get() = ink.copy(alpha = 0.82f)
+
+    /** The point colour, moved away from the card when a palette's accent would vanish on it. */
+    fun pointOn(card: Color): Color {
+        val base = if (isMatrix) signalRed else accent
+        val solidCard = card.copy(alpha = 1f)
+        val away = if (solidCard.luminance() < 0.3f) Color.White else Color.Black
+        var mixed = base
+        var step = 0
+        while (contrast(mixed, solidCard) < 2.8f && step < 8) mixed = lerp(base, away, ++step * 0.1f)
+        return mixed
+    }
 }
 
-private fun paletteFor(
+/** WCAG contrast of two opaque colours. */
+fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance() + 0.05f
+    val y = b.luminance() + 0.05f
+    return if (x > y) x / y else y / x
+}
+
+/** White where it can be read, otherwise near black. */
+fun onPoint(fill: Color): Color = if (contrast(Color.White, fill) >= 3f) Color.White else Color(0xFF14171B)
+
+/** True inside a widget whose point colour is switched on. */
+val LocalWidgetPoint = compositionLocalOf { false }
+
+/** [calm], or the point colour when the widget has it switched on. */
+@Composable
+fun pointOr(calm: Color, card: Color): Color =
+    if (LocalWidgetPoint.current) LocalBentoColors.current.pointOn(card) else calm
+
+@Composable
+fun onPointOr(calm: Color, card: Color): Color =
+    if (LocalWidgetPoint.current) onPoint(LocalBentoColors.current.pointOn(card)) else calm
+
+internal fun paletteFor(
     styleMode: StyleMode,
     matrixBg: MatrixBackground,
     preset: ThemePreset,
@@ -373,12 +410,21 @@ val LocalSystemBarIcons = staticCompositionLocalOf<MutableState<SystemBarIcons?>
 private fun applySystemBarIcons(view: View, icons: SystemBarIcons) {
     val window = (view.context as? Activity)?.window ?: return
     val controller = WindowCompat.getInsetsController(window, view)
-    // Setting an unchanged value is ignored, even if the system no longer shows it. Flipping it
-    // first forces a resend; both calls land in the same frame, so nothing flickers.
-    controller.isAppearanceLightStatusBars = !icons.darkStatus
     controller.isAppearanceLightStatusBars = icons.darkStatus
-    controller.isAppearanceLightNavigationBars = !icons.darkNavigation
     controller.isAppearanceLightNavigationBars = icons.darkNavigation
+}
+
+/**
+ * Makes the system draw the icons again after it lost their colour. It ignores a value it already
+ * holds, and it only ever sees the last value of a frame, so the opposite has to go out in a frame
+ * of its own: a callback posted from inside a frame runs in the next one, after this one was sent.
+ */
+internal fun resendSystemBarIcons(view: View, wanted: () -> SystemBarIcons) {
+    view.postOnAnimation {
+        val now = wanted()
+        applySystemBarIcons(view, SystemBarIcons(!now.darkStatus, !now.darkNavigation))
+        view.postOnAnimation { applySystemBarIcons(view, wanted()) }
+    }
 }
 
 @Composable
@@ -422,21 +468,27 @@ fun FoldBentoTheme(
     val barIcons = pageIcons.value ?: SystemBarIcons(!useDark, !useDark)
     if (!view.isInEditMode) {
         SideEffect { applySystemBarIcons(view, barIcons) }
-        // The system can drop the icon colour while the launcher is in the background; nothing
-        // recomposes on the way back, so set it again whenever the launcher returns to the front.
+        // The system can drop the icon colour while the launcher is in the background. Coming back
+        // is the only time it is sent again: closing the notification shade must not blink.
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        DisposableEffect(view, lifecycle, barIcons) {
-            val onResume = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) applySystemBarIcons(view, barIcons)
+        val latestIcons = rememberUpdatedState(barIcons)
+        DisposableEffect(view, lifecycle) {
+            var away = false
+            fun back() {
+                if (!away || !view.hasWindowFocus() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+                away = false
+                resendSystemBarIcons(view) { latestIcons.value }
             }
-            val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-                if (focused) applySystemBarIcons(view, barIcons)
+            val onLifecycle = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) away = true
+                if (event == Lifecycle.Event.ON_RESUME) view.post { back() }
             }
+            val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { if (it) back() }
             val observer = view.viewTreeObserver
-            lifecycle.addObserver(onResume)
+            lifecycle.addObserver(onLifecycle)
             observer.addOnWindowFocusChangeListener(onFocus)
             onDispose {
-                lifecycle.removeObserver(onResume)
+                lifecycle.removeObserver(onLifecycle)
                 (if (observer.isAlive) observer else view.viewTreeObserver).removeOnWindowFocusChangeListener(onFocus)
             }
         }

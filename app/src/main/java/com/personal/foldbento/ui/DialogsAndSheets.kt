@@ -136,6 +136,7 @@ import com.personal.foldbento.model.ThemeSwitchStyle
 import com.personal.foldbento.model.TodoDisplayStyle
 import com.personal.foldbento.model.UpNextDisplayStyle
 import com.personal.foldbento.model.WeatherDisplayStyle
+import com.personal.foldbento.model.WidgetPoint
 import com.personal.foldbento.model.TitleLayoutStyle
 import com.personal.foldbento.model.TodoSource
 import com.personal.foldbento.theme.BentoColors
@@ -861,6 +862,8 @@ fun BlockEditorBottomSheet(
                     }
                 }
             }
+
+            if (block.hasPoint) WidgetPointRow(block, onUpdateBlock)
 
             // Quick Widget Actions: Duplicate, Companion Surface Exclusion, & Move to Another Tab
             val otherTabs = remember(tabs, block.tabId) {
@@ -1751,6 +1754,42 @@ fun BlockEditorBottomSheet(
                 )
 
                 else -> Unit
+            }
+        }
+    }
+}
+
+/** Calm or coloured, each shown with the colour it gives on this theme. */
+@Composable
+private fun WidgetPointRow(block: DashboardBlock, onUpdateBlock: (DashboardBlock) -> Unit) {
+    val colors = LocalBentoColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("강조색", color = colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        listOf(
+            Triple(WidgetPoint.CALM, if (colors.isDark) "흰색" else "검정", colors.solid),
+            Triple(WidgetPoint.COLOR, if (colors.isMatrix) "빨강" else "테마색", colors.pointOn(colors.surface))
+        ).forEach { (choice, label, swatch) ->
+            val active = block.pointOn == (choice == WidgetPoint.COLOR)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (active) colors.solid else colors.surface)
+                    .border(1.dp, if (active) colors.solid else colors.border, RoundedCornerShape(12.dp))
+                    .clickable { onUpdateBlock(block.copy(point = choice)) }
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(12.dp).clip(CircleShape).background(swatch)
+                        .border(1.dp, if (active) colors.onSolid.copy(alpha = 0.7f) else colors.border, CircleShape)
+                )
+                Text(label, color = if (active) colors.onSolid else colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
