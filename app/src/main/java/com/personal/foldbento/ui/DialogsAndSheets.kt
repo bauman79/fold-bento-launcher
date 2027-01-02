@@ -3857,7 +3857,7 @@ fun SettingsBottomSheet(
                         ) { Text("안드로이드 기본 홈 앱 설정 열기", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = onExportBackup, modifier = Modifier.weight(1f)) { Text("설정 백업", fontSize = 12.sp) }
+                            OutlinedButton(onClick = onExportBackup, modifier = Modifier.weight(1f)) { Text("백업 저장", fontSize = 12.sp) }
                             OutlinedButton(onClick = onImportBackup, modifier = Modifier.weight(1f)) { Text("백업 복원", fontSize = 12.sp) }
                         }
 

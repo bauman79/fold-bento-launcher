@@ -253,6 +253,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun initialize() {
+        if (launcherRepo.recoveredFromBackup) showToast("저장 파일이 손상되어 이전 저장본으로 되돌렸습니다")
         viewModelScope.launch {
             // 1. Refresh lightweight data immediately while saved dashboard is already rendered!
             refreshCalendarEvents()
@@ -1230,7 +1231,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun moveBlock(blockId: String, delta: Int) {
         val target = _state.value.blocks.firstOrNull { it.id == blockId } ?: return
         val siblings = _state.value.blocks
-            .filter { it.foldMode == target.foldMode && it.tabId == target.tabId && it.column == target.column }
+            .filter {
+                it.foldMode == target.foldMode && it.tabId == target.tabId &&
+                    (target.foldMode == FoldMode.COVER || it.column == target.column)
+            }
             .sortedBy { it.order }
             .toMutableList()
         val idx = siblings.indexOfFirst { it.id == blockId }
@@ -1243,6 +1247,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         updateState { st ->
             st.copy(blocks = st.blocks.map { b -> reindexed[b.id]?.let { b.copy(order = it) } ?: b })
         }
+    }
+
+    internal fun dropWidget(blockId: String, spot: DropSpot) {
+        val next = _state.value.blocks.withWidgetDropped(blockId, spot)
+        if (next == _state.value.blocks) return
+        pushUndoSnapshot()
+        updateState { it.copy(blocks = it.blocks.withWidgetDropped(blockId, spot)) }
     }
 
     fun swapBlockColumn(blockId: String) {
@@ -1393,17 +1404,60 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun exportBackupJson(): String = launcherRepo.exportJson(_state.value)
+    /** With a password the file also holds the memories; without one it is plain and leaves them out. */
+    suspend fun exportBackup(password: String?): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (password == null) launcherRepo.exportJson(_state.value)
+        else com.personal.foldbento.data.LockedBackup.lock(
+            com.personal.foldbento.data.BackupContent(_state.value, conversationMemoryStore.listMemories()), password
+        )
+    }
+
+    internal data class LockedFile(val raw: String, val busy: Boolean = false, val wrong: Boolean = false)
+    private val _lockedFile = MutableStateFlow<LockedFile?>(null)
+    /** A locked backup the user picked, waiting for its password. */
+    internal val lockedFile: StateFlow<LockedFile?> = _lockedFile.asStateFlow()
+
+    fun openBackup(raw: String) {
+        if (com.personal.foldbento.data.LockedBackup.isLocked(raw)) _lockedFile.value = LockedFile(raw) else importBackupJson(raw)
+    }
+
+    fun closeLockedBackup() {
+        _lockedFile.value = null
+    }
+
+    fun unlockBackup(password: String) {
+        val file = _lockedFile.value?.takeIf { !it.busy } ?: return
+        _lockedFile.value = file.copy(busy = true)
+        viewModelScope.launch {
+            val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.personal.foldbento.data.LockedBackup.unlock(file.raw, password)
+            }
+            if (_lockedFile.value?.raw != file.raw) return@launch // closed meanwhile
+            if (content == null || content.state.tabs.isEmpty()) {
+                _lockedFile.value = file.copy(wrong = true)
+                return@launch
+            }
+            _lockedFile.value = null
+            val added = conversationMemoryStore.merge(content.memories)
+            voiceSessionController.refreshMemoryCount()
+            applyRestored(content.state)
+            showToast(if (content.memories.isEmpty()) "백업을 복원했습니다" else "백업을 복원했습니다 · 기억 ${added}건을 더했습니다")
+        }
+    }
+
+    private fun applyRestored(restored: LauncherState) {
+        pushUndoSnapshot(contentToo = true)
+        updateState { restored }
+        if (restored.tabs.none { it.id == _activeTabId.value }) {
+            _activeTabId.value = restored.tabs.first().id
+        }
+        refreshAllWeatherBlocks()
+    }
 
     fun importBackupJson(raw: String) {
         launcherRepo.importJson(raw)
             .onSuccess { restored ->
-                _state.value = restored
-                viewModelScope.launch { launcherRepo.saveState(restored) }
-                if (restored.tabs.none { it.id == _activeTabId.value }) {
-                    _activeTabId.value = restored.tabs.first().id
-                }
-                refreshAllWeatherBlocks()
+                applyRestored(restored)
                 showToast("레이아웃 백업을 복원했습니다")
             }
             .onFailure {

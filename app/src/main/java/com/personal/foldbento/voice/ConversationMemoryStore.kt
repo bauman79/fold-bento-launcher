@@ -52,6 +52,8 @@ interface ConversationMemoryRepository {
     fun deleteById(id: String): Boolean
     fun clearRecent(count: Int = 1, who: AvatarCharacter? = null): Int
     fun clearAll(): Int
+    /** Adds memories from a backup; what is already known stays as it is. Returns how many were new. */
+    fun merge(entries: List<ConversationMemoryEntry>): Int
     fun buildPromptContext(recentTurns: Int = 12, who: AvatarCharacter? = null): String
     fun buildLocalContext(query: String, maxChars: Int = 140, who: AvatarCharacter? = null): String
     fun describe(entry: ConversationMemoryEntry): String
@@ -184,6 +186,15 @@ abstract class BaseConversationMemoryStore(
         val gone = mine.filter { it >= start }.toSet()
         writeRawEntries(all.filterIndexed { i, _ -> i !in gone })
         gone.size
+    }
+
+    override fun merge(entries: List<ConversationMemoryEntry>): Int = synchronized(lock) {
+        val now = readRawEntries()
+        val ids = now.map { it.id }.toSet()
+        val facts = now.filter { it.fact }.map { it.userText }.toSet()
+        val fresh = entries.distinctBy { it.id }.filter { it.id !in ids && !(it.fact && it.userText in facts) }
+        if (fresh.isNotEmpty()) writeRawEntries((now + fresh).sortedBy { it.createdAtMillis })
+        fresh.size
     }
 
     override fun clearAll(): Int = synchronized(lock) {

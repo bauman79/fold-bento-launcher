@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.mutableStateOf
 import com.personal.foldbento.data.MediaControlHelper
 import com.personal.foldbento.data.WeatherSnapshot
 import com.personal.foldbento.model.CalendarEventItem
@@ -504,6 +505,21 @@ internal fun resolveWeatherVisualKind(
     }
 }
 
+private const val WEATHER_LOOPS = 2
+
+/** Repeats only while [running]; otherwise nothing is redrawn. */
+@Composable
+private fun playingPhase(running: Boolean, millis: Int): Float {
+    if (!running) return 0f
+    val phase by rememberInfiniteTransition(label = "playing").animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(millis, easing = LinearEasing), RepeatMode.Restart),
+        label = "playing-phase"
+    )
+    return phase
+}
+
 /**
  * Subtle, architectural Bauman-style animated weather icon supporting Sun, Moon, Cloud, Rain, Snow, and Wind.
  */
@@ -518,19 +534,19 @@ internal fun AnimatedBaumanWeatherIcon(
     val kind = remember(snap.weatherCode, snap.conditionKr, snap.conditionTech, hour) {
         resolveWeatherVisualKind(snap.weatherCode, snap.conditionKr, snap.conditionTech, hour)
     }
-    val infinite = androidx.compose.animation.core.rememberInfiniteTransition(label = "bauman-weather-anim")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(
-                durationMillis = 4800,
-                easing = androidx.compose.animation.core.LinearEasing
-            ),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "weather-phase"
-    )
+    // Moves for a moment each time the home screen comes up, then rests: an endless loop would redraw
+    // the screen at full rate for as long as it is on.
+    var phase by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(owner, kind) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            repeat(WEATHER_LOOPS) {
+                androidx.compose.animation.core.animate(
+                    0f, 1f, animationSpec = tween(4800, easing = LinearEasing)
+                ) { v, _ -> phase = v }
+            }
+        }
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -684,13 +700,7 @@ internal fun MediaEqualizerCard(
     val shape = RoundedCornerShape(colors.cardRadius)
     val accent = if (colors.isMatrix) colors.signalRed else colors.accent
 
-    val transition = rememberInfiniteTransition(label = "eq-bars")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-        label = "eq-phase"
-    )
+    val phase = playingPhase(isPlaying, 1400)
 
     val barCount = if (isHalfWidth) 10 else 16
     val baseHeights = remember {
@@ -822,13 +832,7 @@ internal fun MediaWaveformSlimCard(
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(colors.cardRadius)
     val accent = if (colors.isMatrix) colors.signalRed else colors.accent
-    val transition = rememberInfiniteTransition(label = "wave")
-    val waveShift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave-shift"
-    )
+    val waveShift = playingPhase(isPlaying, 1600)
 
     Row(
         modifier = modifier

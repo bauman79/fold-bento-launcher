@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 50`, `versionName = "4.5.0"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 51`, `versionName = "4.5.1"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -100,7 +100,7 @@ fold-bento-launcher/
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
 ```
-(`v4.5.0` 기준 `151 tests completed, 0 failed`)
+(`v4.5.1` 기준 `160 tests completed, 0 failed`)
 
 ### 4-2. 모리 B4 `MotionChecks.java` JVM 계약 검사 (PASS 25 기준)
 필요 파일:

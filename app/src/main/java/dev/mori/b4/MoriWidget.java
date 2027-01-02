@@ -8,6 +8,8 @@ import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.PowerManager;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -47,6 +49,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     private final ImageView poster;
     private final TextView badge;
     private final AssetManager files;
+    private final PowerManager power;
     private final MoriTapGate tap;
     private final GestureDetector detector;
     private final AtomicReference<MoriTurn> current=new AtomicReference<>();
@@ -64,6 +67,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
 
     public MoriWidget(Context context){
         super(context);files=context.getApplicationContext().getAssets();
+        power=(PowerManager)context.getSystemService(Context.POWER_SERVICE);
         setBackgroundColor(0xffdbd7d0);
         setOutlineProvider(new ViewOutlineProvider(){
             public void getOutline(View v,Outline o){
@@ -240,6 +244,16 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         // Deferred release: FIFO after all draw/cleanup work, never race a swap.
         GPU.execute(t::release);return false;
     }
+    /** Battery saver is on, or the phone is getting warm. */
+    private boolean saving(){
+        if(power==null)return false;
+        return power.isPowerSaveMode()||Build.VERSION.SDK_INT>=29&&power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_MODERATE;
+    }
+    /** Time between frames. Saving halves the rate; lips at 30 frames a second still follow speech. */
+    static int frameMs(Mode status,boolean reduced,boolean moving,boolean calm){
+        int ms=status==Mode.SPEAKING?16:reduced?450:moving?16:status==Mode.IDLE?84:50;
+        return calm&&ms<450?ms*2:ms;
+    }
     private final class Worker implements Runnable {
         private final SurfaceTexture surfaceTexture;
         private final AtomicBoolean done=new AtomicBoolean();
@@ -248,7 +262,8 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
         private MoriMotion motion;
         private volatile ScheduledFuture<?> pending;
         private boolean sent;
-        private long nightCheck=Long.MIN_VALUE;
+        private long nightCheck=Long.MIN_VALUE,powerCheck=Long.MIN_VALUE;
+        private boolean calm;
         Worker(SurfaceTexture st){surfaceTexture=st;}
         void start(){pending=GPU.schedule(this,0,TimeUnit.MILLISECONDS);}
         void stop(){
@@ -262,6 +277,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
                 if(done.get())return;
                 Mode status=mode;long ns=System.nanoTime();
                 if(ns>=nightCheck){nightCheck=ns+60000000000L;actor.setNight(nightNow());}
+                if(ns>=powerCheck){powerCheck=ns+5000000000L;calm=saving();}
                 gl.draw(motion.pose(ns,status,current.get(),reduced,strength));
                 if(!sent){
                     sent=true;post(()->{
@@ -270,7 +286,7 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
                         if(actions!=null)actions.onMotionAvailable(true);
                     });
                 }
-                int ms=status==Mode.SPEAKING?16:reduced?450:actor.isMoving()?16:status==Mode.IDLE?84:50;
+                int ms=frameMs(status,reduced,actor.isMoving(),calm);
                 // Hold the last gentle pose when reduced motion is on; keep speech responsive.
                 if(!done.get()){
                     long cost=(System.nanoTime()-ns)/1000000;

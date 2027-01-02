@@ -37,6 +37,8 @@ class LauncherRepository(private val context: Context) {
         File(context.filesDir, "fold_bento_state_v2.json")
     }
 
+    private val store by lazy { SafeTextFile(stateFile) }
+
     private val legacyStateFile: File by lazy {
         File(context.filesDir, "fold_bento_state_v1.json")
     }
@@ -45,13 +47,12 @@ class LauncherRepository(private val context: Context) {
      * Synchronously reads the saved dashboard JSON (~10-30KB) during ViewModel creation so frame 0
      * renders immediately with zero blank-screen flash while installed app icons load in background.
      */
-    fun loadSavedStateSync(): LauncherState? {
-        if (!stateFile.exists()) return null
-        val loaded = runCatching {
-            json.decodeFromString<LauncherState>(stateFile.readText())
-        }.getOrNull() ?: return null
-        return loaded.takeIf { it.tabs.isNotEmpty() }
+    fun loadSavedStateSync(): LauncherState? = store.read { raw ->
+        json.decodeFromString<LauncherState>(raw).takeIf { it.tabs.isNotEmpty() }
     }
+
+    /** True when the saved file could not be read and an earlier copy took its place. */
+    val recoveredFromBackup: Boolean get() = store.recovered
 
     suspend fun loadState(
         installedApps: List<InstalledApp>,
@@ -59,11 +60,9 @@ class LauncherRepository(private val context: Context) {
         mediaHelper: MediaControlHelper,
         weatherRepo: WeatherRepository
     ): LauncherState = withContext(Dispatchers.IO) {
-        if (stateFile.exists()) {
-            val loaded = runCatching {
-                json.decodeFromString<LauncherState>(stateFile.readText())
-            }.getOrNull()
-            if (loaded != null && loaded.tabs.isNotEmpty()) {
+        run {
+            val loaded = loadSavedStateSync()
+            if (loaded != null) {
                 var current = loaded
                 if (current.version < 4) {
                     current = current.copy(
@@ -101,11 +100,8 @@ class LauncherRepository(private val context: Context) {
     }
 
     suspend fun saveState(state: LauncherState) = withContext(Dispatchers.IO) {
-        runCatching {
-            val tmp = File(context.filesDir, "fold_bento_state_v2.tmp")
-            tmp.writeText(json.encodeToString(state))
-            tmp.renameTo(stateFile)
-        }
+        runCatching { store.write(json.encodeToString(state)) }
+            .onFailure { android.util.Log.w("FoldBento", "State not saved: ${it.javaClass.simpleName}") }
     }
 
     fun exportJson(state: LauncherState): String = json.encodeToString(state)

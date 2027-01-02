@@ -92,6 +92,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
@@ -128,7 +130,10 @@ import com.personal.foldbento.ui.BlockEditorBottomSheet
 import com.personal.foldbento.ui.FolderPopupDialog
 import com.personal.foldbento.ui.LauncherViewModel
 import com.personal.foldbento.ui.SettingsBottomSheet
+import com.personal.foldbento.ui.WidgetDragState
 import com.personal.foldbento.ui.WidgetPickerDialog
+import com.personal.foldbento.ui.dropLine
+import com.personal.foldbento.ui.widgetSlot
 import com.personal.foldbento.ui.tabIconVector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -210,17 +215,25 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted -> viewModel.voiceSessionController.onCameraPermissionResult(granted) }
 
+    /** The backup whose file name is being chosen. Without a password it is a plain file. */
+    private class PendingBackup(val password: String?)
+    private var pendingBackup: PendingBackup? = null
+
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
+        val pending = pendingBackup
+        pendingBackup = null
+        if (uri != null) lifecycleScope.launch {
             runCatching {
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(viewModel.exportBackupJson().toByteArray(Charsets.UTF_8))
+                val text = viewModel.exportBackup(checkNotNull(pending).password)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(text.toByteArray(Charsets.UTF_8)) }
                 }
-                viewModel.showToast("레이아웃 백업 파일을 저장했습니다")
+            }.onSuccess {
+                viewModel.showToast(if (pending?.password != null) "기억까지 잠가서 저장했습니다" else "백업 파일을 저장했습니다 (기억 제외)")
             }.onFailure {
-                viewModel.showToast("백업 저장에 실패했습니다")
+                viewModel.showToast("백업 저장에 실패했습니다. 다시 시도해 주세요")
             }
         }
     }
@@ -228,15 +241,12 @@ class MainActivity : ComponentActivity() {
     private val importBackupLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null) lifecycleScope.launch {
             runCatching {
-                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                if (!raw.isNullOrBlank()) {
-                    viewModel.importBackupJson(raw)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
                 }
-            }.onFailure {
-                viewModel.showToast("백업 파일을 열 수 없습니다")
-            }
+            }.onSuccess { viewModel.openBackup(it) }.onFailure { viewModel.showToast("백업 파일을 열 수 없습니다") }
         }
     }
 
@@ -402,8 +412,9 @@ class MainActivity : ComponentActivity() {
                     onStartWidgetPick = { info, currentFold, currentTabId ->
                         beginAddSystemWidget(info, currentFold, currentTabId)
                     },
-                    onExportBackup = {
-                        exportBackupLauncher.launch("fold_bento_backup.json")
+                    onExportBackup = { password ->
+                        pendingBackup = PendingBackup(password)
+                        exportBackupLauncher.launch("fold_bento_backup_${java.time.LocalDate.now()}.json")
                     },
                     onImportBackup = {
                         importBackupLauncher.launch(arrayOf("application/json", "*/*"))
@@ -741,7 +752,7 @@ private fun LauncherRootScreen(
     onPickPhotosForBlock: (String) -> Unit,
     onPickWallpaper: () -> Unit,
     onStartWidgetPick: (AppWidgetProviderInfo, FoldMode, String) -> Unit,
-    onExportBackup: () -> Unit,
+    onExportBackup: (password: String?) -> Unit,
     onImportBackup: () -> Unit,
     onPickLocalModelFile: () -> Unit = {},
     isHomeResumed: Boolean = true,
@@ -777,6 +788,8 @@ private fun LauncherRootScreen(
     val cardGap = state.cardSpacingMode.gapDp.dp
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var showBackupSave by remember { mutableStateOf(false) }
+    val lockedFile by viewModel.lockedFile.collectAsState()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showVoiceSettingsSheet by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
@@ -1053,7 +1066,44 @@ private fun LauncherRootScreen(
                                 }
                             }
 
+                            val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
+                            val pageScope = rememberCoroutineScope()
+                            val drag = remember(tab.id, foldMode) { WidgetDragState(pageScope, pageList) }
+                            val pageGapPx = with(density) { cardGap.toPx() }
+                            drag.onSpotChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                            drag.onDrop = { id, spot -> viewModel.dropWidget(id, spot) }
+                            drag.locate = locate@{ id, finger ->
+                                val page = drag.page?.takeIf { it.isAttached } ?: return@locate null
+                                val held = tabBlocks.firstOrNull { it.id == id } ?: return@locate null
+                                val origin = page.positionInRoot()
+                                val left = origin.x + with(density) { (if (foldMode == FoldMode.MAIN) 18.dp else 16.dp).toPx() }
+                                val right = origin.x + page.size.width - with(density) { (if (foldMode == FoldMode.MAIN) 80.dp else 16.dp).toPx() }
+                                val middle = (left + right) / 2
+                                val column = if (foldMode == FoldMode.MAIN && finger.x > middle) 1 else 0
+                                val rows = packBlocksIntoRows(tabBlocks.filter { foldMode == FoldMode.COVER || it.column == column }).mapNotNull { row ->
+                                    val seen = row.blocks().mapNotNull { b -> drag.slots[b.id]?.let { b.id to it } }
+                                    if (seen.isEmpty()) null
+                                    else com.personal.foldbento.ui.DropRow(seen.map { it.first }, seen.map { it.second }, row is PackedRow.Full || row.isLoneTile())
+                                }
+                                val top = origin.y + with(density) { 10.dp.toPx() }
+                                val empty = if (foldMode == FoldMode.COVER) Rect(left, top, right, top)
+                                    else if (column == 0) Rect(left, top, middle - pageGapPx / 2, top) else Rect(middle + pageGapPx / 2, top, right, top)
+                                com.personal.foldbento.ui.findDropSpot(rows, column, id, held.gridUnits() >= 4, finger, pageGapPx, empty)
+                            }
+                            if (editMode) com.personal.foldbento.ui.WidgetEdgeScroll(drag)
+                            fun liftedZ(row: PackedRow) = if (row.blocks().any { it.id == drag.liftedId }) 1f else 0f
+
                             val renderBlock: @Composable (DashboardBlock, Boolean, Boolean, Int) -> Unit = { blk, isHalf, matchHeight, modIdx ->
+                                val held = drag.heldId == blk.id
+                                androidx.compose.runtime.DisposableEffect(drag, blk.id) { onDispose { drag.forget(blk.id) } }
+                                if (held) {
+                                    // The list must keep this card alive even when its place scrolls out of sight.
+                                    val pinnable = androidx.compose.ui.layout.LocalPinnableContainer.current
+                                    androidx.compose.runtime.DisposableEffect(pinnable) {
+                                        val handle = pinnable?.pin()
+                                        onDispose { handle?.release() }
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1064,6 +1114,7 @@ private fun LauncherRootScreen(
                                                 tabMap[blk.id] = coords.boundsInRoot()
                                             }
                                         }
+                                        .then(if (editMode) Modifier.widgetSlot(drag, blk.id) else Modifier)
                                 ) {
                                     BentoBlockContainer(
                                         block = blk,
@@ -1102,15 +1153,19 @@ private fun LauncherRootScreen(
                                             val next = if (state.styleMode == StyleMode.MATRIX) StyleMode.COLOR else StyleMode.MATRIX
                                             viewModel.setStyleMode(next)
                                         },
-                                        onToggleWidthSpan = { viewModel.toggleBlockWidthSpan(blk.id) },
+                                        onToggleWidthSpan = { drag.rearrange { viewModel.toggleBlockWidthSpan(blk.id) } },
                                         onToggleCollapsed = { viewModel.toggleBlockCollapsed(blk.id) },
-                                        onMoveUp = { viewModel.moveBlock(blk.id, -1) },
-                                        onMoveDown = { viewModel.moveBlock(blk.id, 1) },
-                                        onSwapColumn = { viewModel.swapBlockColumn(blk.id) },
+                                        onMoveUp = { drag.rearrange { viewModel.moveBlock(blk.id, -1) } },
+                                        onMoveDown = { drag.rearrange { viewModel.moveBlock(blk.id, 1) } },
+                                        onSwapColumn = { drag.rearrange { viewModel.swapBlockColumn(blk.id) } },
+                                        isDraggingBlock = held,
+                                        onDragHold = { drag.hold(blk.id, it) },
+                                        onDragMove = { drag.move(it) },
+                                        onDragRelease = { drag.release(it) },
                                         onResizeHeight = { delta -> viewModel.adjustBlockHeight(blk.id, delta) },
                                         onSetHeightDp = { newH -> viewModel.setBlockHeightDp(blk.id, newH) },
                                         onEditBlock = { editingBlockId = blk.id },
-                                        onDeleteBlock = { viewModel.deleteBlock(blk.id) },
+                                        onDeleteBlock = { drag.rearrange { viewModel.deleteBlock(blk.id) } },
                                         onLaunchPackage = { pkg ->
                                             viewModel.recordRecentApp(pkg)
                                             viewModel.appsRepo.launchApp(pkg)
@@ -1194,6 +1249,7 @@ private fun LauncherRootScreen(
                                                 Box(
                                                     Modifier
                                                         .weight(item.gridUnits().toFloat())
+                                                        .zIndex(if (drag.liftedId == item.id) 1f else 0f)
                                                         .then(if (multiItem || fillAssignedHeight) Modifier.fillMaxHeight() else Modifier)
                                                 ) {
                                                     renderBlock(item, true, multiItem || fillAssignedHeight, baseIdx + idx)
@@ -1211,6 +1267,7 @@ private fun LauncherRootScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .nestedScroll(gestureConnection)
+                                    .then(if (editMode) Modifier.dropLine(drag, if (colors.isMatrix) colors.signalRed else colors.accent) else Modifier)
                                     .combinedClickable(
                                         onClick = {},
                                         onDoubleClick = {
@@ -1261,6 +1318,7 @@ private fun LauncherRootScreen(
                                         // Same 10 + 28 dp as contentPadding below.
                                         val viewportHeight = (maxHeight - 38.dp).coerceAtLeast(0.dp)
                                         LazyColumn(
+                                            state = pageList,
                                             contentPadding = PaddingValues(start = 18.dp, end = 80.dp, top = 10.dp, bottom = 28.dp),
                                             modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
                                         ) {
@@ -1273,11 +1331,16 @@ private fun LauncherRootScreen(
                                                     viewportHeight = viewportHeight,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .animateContentSize(
-                                                            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                                        // It clips, which would cut off a card held outside the grid.
+                                                        .then(
+                                                            if (editMode) Modifier else Modifier.animateContentSize(
+                                                                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                                            )
                                                         )
                                                 ) { row, baseIdx, fillH ->
-                                                    RenderPackedRow(row, baseIdx, fillAssignedHeight = fillH)
+                                                    Box(Modifier.zIndex(liftedZ(row)), propagateMinConstraints = true) {
+                                                        RenderPackedRow(row, baseIdx, fillAssignedHeight = fillH)
+                                                    }
                                                 }
                                             }
                                         }
@@ -1298,13 +1361,15 @@ private fun LauncherRootScreen(
                                     } else Modifier
                                     val coverRows = packBlocksIntoRows(tabBlocks)
                                     LazyColumn(
+                                        state = pageList,
                                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
                                         verticalArrangement = Arrangement.spacedBy(cardGap),
                                         modifier = Modifier.fillMaxSize().then(emptyHomeDoubleTapMod)
                                     ) {
                                         items(coverRows, key = { it.key() }) { row ->
                                             Box(
-                                                modifier = Modifier.animateItem(
+                                                // In edit mode the drag state glides the cards itself.
+                                                modifier = if (editMode) Modifier.zIndex(liftedZ(row)) else Modifier.animateItem(
                                                     placementSpec = spring(
                                                         dampingRatio = 0.78f,
                                                         stiffness = Spring.StiffnessMediumLow
@@ -2151,7 +2216,7 @@ private fun LauncherRootScreen(
             onDeleteTab = { viewModel.deleteTab(it) },
             onCopyLayoutToOtherFold = { viewModel.copyTabLayoutToOtherFold(foldMode, activeTab.id) },
             onResetAulumuDefault = { viewModel.resetToAulumuDefault() },
-            onExportBackup = onExportBackup,
+            onExportBackup = { showBackupSave = true },
             onImportBackup = onImportBackup,
             onOpenHomeSettings = onOpenHomeSettings,
             onOpenSimpleMode = {
@@ -2177,6 +2242,16 @@ private fun LauncherRootScreen(
             },
             onDismiss = { showSettingsSheet = false }
         )
+    }
+
+    if (showBackupSave) {
+        com.personal.foldbento.ui.BackupSaveDialog(
+            onSave = { showBackupSave = false; onExportBackup(it) },
+            onDismiss = { showBackupSave = false }
+        )
+    }
+    lockedFile?.let { file ->
+        com.personal.foldbento.ui.BackupUnlockDialog(file.busy, file.wrong, viewModel::unlockBackup, viewModel::closeLockedBackup)
     }
 
     if (showVoiceSettingsSheet) {

@@ -98,6 +98,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -196,6 +197,10 @@ fun BentoBlockContainer(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onSwapColumn: () -> Unit,
+    isDraggingBlock: Boolean = false,
+    onDragHold: (androidx.compose.ui.geometry.Offset) -> Unit = {},
+    onDragMove: (androidx.compose.ui.geometry.Offset) -> Unit = {},
+    onDragRelease: (drop: Boolean) -> Unit = {},
     onResizeHeight: (Int) -> Unit,
     onSetHeightDp: (Int) -> Unit = {},
     onEditBlock: () -> Unit,
@@ -242,13 +247,10 @@ fun BentoBlockContainer(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val outerShape = RoundedCornerShape(colors.cardRadius)
-    var isDraggingBlock by remember(block.id) { mutableStateOf(false) }
-    var dragDeltaX by remember(block.id) { mutableStateOf(0f) }
-    var dragDeltaY by remember(block.id) { mutableStateOf(0f) }
     var showDeleteConfirm by remember(block.id) { mutableStateOf(false) }
 
     val dragScale by animateFloatAsState(
-        targetValue = if (isDraggingBlock) 1.035f else 1f,
+        targetValue = if (isDraggingBlock) 1.025f else 1f,
         label = "drag-scale"
     )
     val dragAlpha by animateFloatAsState(
@@ -302,14 +304,12 @@ fun BentoBlockContainer(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (matchRowHeight) Modifier.fillMaxHeight() else Modifier)
-            .zIndex(if (isDraggingBlock) 20f else 0f)
             .graphicsLayer {
                 scaleX = dragScale
                 scaleY = dragScale
                 alpha = dragAlpha
                 if (isDraggingBlock) {
-                    translationX = dragDeltaX.coerceIn(-160f, 160f)
-                    translationY = dragDeltaY.coerceIn(-160f, 160f)
+                    shape = outerShape
                     shadowElevation = 28f
                 }
             }
@@ -608,64 +608,33 @@ fun BentoBlockContainer(
         if (editMode) {
             val deleteTint = Color(0xFFE03E36)
             val pillSurface = Color(0xEB151820)
-            val latestMoveUp by rememberUpdatedState(onMoveUp)
-            val latestMoveDown by rememberUpdatedState(onMoveDown)
-            val latestSwapColumn by rememberUpdatedState(onSwapColumn)
+            val latestHold by rememberUpdatedState(onDragHold)
+            val latestMove by rememberUpdatedState(onDragMove)
+            val latestRelease by rememberUpdatedState(onDragRelease)
+            var scrimPlace by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
             val latestEditBlock by rememberUpdatedState(onEditBlock)
-            val latestIsHalfWidth by rememberUpdatedState(isHalfWidth)
-            val latestFoldMode by rememberUpdatedState(foldMode)
 
             // Full-card transparent Edit Drag Scrim: intercepts inner widget taps so dragging/editing works smoothly anywhere on the card!
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .onGloballyPositioned { scrimPlace = it }
                     .clip(outerShape)
                     .background(if (isDraggingBlock) colors.accent.copy(alpha = 0.08f) else Color.Transparent)
                     .clickable { latestEditBlock() }
                     .pointerInput(block.id) {
+                        // The card moves with the finger, so only root coordinates stay comparable.
+                        fun root(p: androidx.compose.ui.geometry.Offset) = scrimPlace?.takeIf { it.isAttached }?.localToRoot(p)
                         detectDragGesturesAfterLongPress(
-                            onDragStart = {
+                            onDragStart = { at ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                isDraggingBlock = true
-                                dragDeltaX = 0f
-                                dragDeltaY = 0f
+                                root(at)?.let { latestHold(it) }
                             },
-                            onDragEnd = {
-                                isDraggingBlock = false
-                                dragDeltaX = 0f
-                                dragDeltaY = 0f
-                            },
-                            onDragCancel = {
-                                isDraggingBlock = false
-                                dragDeltaX = 0f
-                                dragDeltaY = 0f
-                            },
-                            onDrag = { change, dragAmount ->
+                            onDragEnd = { latestRelease(true) },
+                            onDragCancel = { latestRelease(false) },
+                            onDrag = { change, _ ->
                                 change.consume()
-                                dragDeltaX += dragAmount.x
-                                dragDeltaY += dragAmount.y
-                                val yThreshold = 115f
-                                if (dragDeltaY > yThreshold) {
-                                    latestMoveDown()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    dragDeltaY -= yThreshold
-                                } else if (dragDeltaY < -yThreshold) {
-                                    latestMoveUp()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    dragDeltaY += yThreshold
-                                }
-                                val xThreshold = if (latestIsHalfWidth) 95f else 130f
-                                if (dragDeltaX > xThreshold) {
-                                    if (latestIsHalfWidth) latestMoveDown()
-                                    else if (latestFoldMode == FoldMode.MAIN) latestSwapColumn()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    dragDeltaX = 0f
-                                } else if (dragDeltaX < -xThreshold) {
-                                    if (latestIsHalfWidth) latestMoveUp()
-                                    else if (latestFoldMode == FoldMode.MAIN) latestSwapColumn()
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    dragDeltaX = 0f
-                                }
+                                root(change.position)?.let { latestMove(it) }
                             }
                         )
                     }
