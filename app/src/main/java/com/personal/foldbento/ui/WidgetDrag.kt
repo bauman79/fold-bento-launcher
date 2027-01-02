@@ -120,6 +120,22 @@ internal class WidgetDragState(private val scope: CoroutineScope, val list: Lazy
     var onSpotChange: () -> Unit = {}
 
     val slots = HashMap<String, Rect>()
+
+    /** The selected widget's place, observable so that its buttons can stay beside it. */
+    var watchedSlot by mutableStateOf<Rect?>(null)
+        private set
+    private var watchedId: String? = null
+
+    fun watch(id: String?) {
+        watchedId = id
+        watchedSlot = slots[id]
+    }
+
+    fun place(id: String, at: Rect) {
+        slots[id] = at
+        if (id == watchedId) watchedSlot = at
+    }
+
     private var finger by mutableStateOf(Offset.Zero)
     private var grip = Offset.Zero
     private var from by mutableStateOf<Map<String, Offset>>(emptyMap())
@@ -200,6 +216,7 @@ internal class WidgetDragState(private val scope: CoroutineScope, val list: Lazy
     /** The widget left the screen for another reason, such as folding the phone. */
     fun forget(id: String) {
         slots.remove(id)
+        if (id == watchedId) watchedSlot = null
         if (heldId == id) {
             heldId = null
             liftedId = null
@@ -213,7 +230,7 @@ internal fun Modifier.widgetSlot(state: WidgetDragState, id: String): Modifier =
     .onGloballyPositioned { c ->
         if (c.isAttached) {
             val p = c.positionInRoot()
-            state.slots[id] = Rect(p, Offset(p.x + c.size.width, p.y + c.size.height))
+            state.place(id, Rect(p, Offset(p.x + c.size.width, p.y + c.size.height)))
         }
     }
     .layout { measurable, constraints ->

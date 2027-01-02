@@ -41,14 +41,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Checklist
@@ -62,14 +59,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -102,6 +96,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -192,11 +191,11 @@ fun BentoBlockContainer(
     onLongPressEnterEdit: () -> Unit,
     onSelectDarkMode: (DarkModeOption) -> Unit,
     onToggleStyleMode: () -> Unit,
-    onToggleWidthSpan: () -> Unit,
     onToggleCollapsed: () -> Unit = {},
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onSwapColumn: () -> Unit,
+    isSelected: Boolean = false,
+    onSelect: () -> Unit = {},
     isDraggingBlock: Boolean = false,
     onDragHold: (androidx.compose.ui.geometry.Offset) -> Unit = {},
     onDragMove: (androidx.compose.ui.geometry.Offset) -> Unit = {},
@@ -204,7 +203,6 @@ fun BentoBlockContainer(
     onResizeHeight: (Int) -> Unit,
     onSetHeightDp: (Int) -> Unit = {},
     onEditBlock: () -> Unit,
-    onDeleteBlock: () -> Unit,
     onLaunchPackage: (String) -> Unit,
     onOpenFolder: (DashboardBlock) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
@@ -246,8 +244,7 @@ fun BentoBlockContainer(
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val outerShape = RoundedCornerShape(colors.cardRadius)
-    var showDeleteConfirm by remember(block.id) { mutableStateOf(false) }
+    val outerShape = RoundedCornerShape(if (block.widthSpan == 0) 16.dp else colors.cardRadius)
 
     val dragScale by animateFloatAsState(
         targetValue = if (isDraggingBlock) 1.025f else 1f,
@@ -257,47 +254,6 @@ fun BentoBlockContainer(
         targetValue = if (isDraggingBlock) 0.94f else 1f,
         label = "drag-alpha"
     )
-
-    if (showDeleteConfirm) {
-        val displayTitle = block.title.replace("\n", " ").trim().takeIf { it.isNotBlank() }
-        val typeLabel = blockTypeKoreanLabel(block)
-        val labelSummary = if (displayTitle != null && displayTitle != typeLabel) "$typeLabel ($displayTitle)" else typeLabel
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            containerColor = if (colors.isDark) Color(0xFF242936) else Color(0xFFFFFFFF),
-            titleContentColor = colors.ink,
-            textContentColor = colors.muted,
-            title = {
-                Text(
-                    text = "위젯을 삭제할까요?",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "'$labelSummary' 위젯을 현재 화면에서 제거합니다. 삭제 후 상단 되돌리기(↩)로 복구할 수도 있습니다.",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDeleteBlock()
-                    }
-                ) {
-                    Text("삭제", color = Color(0xFFD9534F), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("취소", color = colors.ink, fontWeight = FontWeight.Medium)
-                }
-            }
-        )
-    }
 
     // Zero-layout-jump overlay Box: edit controls float cleanly on corners without pushing cards down!
     Box(
@@ -316,8 +272,8 @@ fun BentoBlockContainer(
             .then(
                 if (editMode) {
                     Modifier.border(
-                        width = if (isDraggingBlock) 2.2.dp else 1.5.dp,
-                        color = if (isDraggingBlock) colors.signalRed else colors.accent,
+                        width = if (isDraggingBlock || isSelected) 2.4.dp else 1.2.dp,
+                        color = if (isDraggingBlock || isSelected) colors.accent else colors.ink.copy(alpha = 0.22f),
                         shape = outerShape
                     )
                 } else {
@@ -606,13 +562,15 @@ fun BentoBlockContainer(
 
         // Floating Corner Edit Overlay (Zero Layout Jump!)
         if (editMode) {
-            val deleteTint = Color(0xFFE03E36)
             val pillSurface = Color(0xEB151820)
             val latestHold by rememberUpdatedState(onDragHold)
             val latestMove by rememberUpdatedState(onDragMove)
             val latestRelease by rememberUpdatedState(onDragRelease)
             var scrimPlace by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-            val latestEditBlock by rememberUpdatedState(onEditBlock)
+            val latestTap by rememberUpdatedState(if (isSelected) onEditBlock else onSelect)
+            val latestUp by rememberUpdatedState(onMoveUp)
+            val latestDown by rememberUpdatedState(onMoveDown)
+            val spokenName = blockTypeKoreanLabel(block)
 
             // Full-card transparent Edit Drag Scrim: intercepts inner widget taps so dragging/editing works smoothly anywhere on the card!
             Box(
@@ -621,7 +579,16 @@ fun BentoBlockContainer(
                     .onGloballyPositioned { scrimPlace = it }
                     .clip(outerShape)
                     .background(if (isDraggingBlock) colors.accent.copy(alpha = 0.08f) else Color.Transparent)
-                    .clickable { latestEditBlock() }
+                    // Dragging needs sight, so a screen reader gets the moves as actions.
+                    .semantics {
+                        contentDescription = spokenName
+                        selected = isSelected
+                        customActions = listOf(
+                            CustomAccessibilityAction("위로 이동") { latestUp(); true },
+                            CustomAccessibilityAction("아래로 이동") { latestDown(); true }
+                        )
+                    }
+                    .clickable(onClickLabel = if (isSelected) "편집" else "선택") { latestTap() }
                     .pointerInput(block.id) {
                         // The card moves with the finger, so only root coordinates stay comparable.
                         fun root(p: androidx.compose.ui.geometry.Offset) = scrimPlace?.takeIf { it.isAttached }?.localToRoot(p)
@@ -640,138 +607,8 @@ fun BentoBlockContainer(
                     }
             )
 
-            // Top-Left: Isolated Delete Button (far left!)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(34.dp)
-                    .shadow(6.dp, CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(deleteTint)
-                    .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-                    .clickable { showDeleteConfirm = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, "삭제", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-
-            // Top-Center: Subtle drag-grip badge on full-width cards
-            if (!isHalfWidth) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 6.dp)
-                        .clip(CircleShape)
-                        .background(pillSurface)
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(Icons.Rounded.DragIndicator, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
-                    Text(
-                        text = blockTypeKoreanLabel(block),
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            // Top-Right: Width Toggle + Column Swap + Edit Button grouped on far right!
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .shadow(6.dp, CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(pillSurface)
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .clickable(onClick = onToggleWidthSpan)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = when (block.widthSpan) {
-                            0 -> "¼"
-                            1 -> "½"
-                            else -> "전체"
-                        },
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (foldMode == FoldMode.MAIN && !isHalfWidth) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable(onClick = onSwapColumn),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, "좌우 열 이동", tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (colors.isMatrix) colors.signalRed else colors.accent)
-                        .clickable(onClick = onEditBlock),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Edit, "편집", tint = Color.White, modifier = Modifier.size(17.dp))
-                }
-            }
-
-            // Bottom-Left: Subtle Quick Step Move (↑/↓) pill alongside Drag-and-Drop
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .shadow(4.dp, CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(pillSurface)
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                    .padding(horizontal = 3.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable(onClick = onMoveUp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.ArrowUpward, "위로", tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable(onClick = onMoveDown),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.ArrowDownward, "아래로", tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-            }
-
             // Bottom-Right: Direct Drag-to-Resize Handle for Height-Adjustable Blocks!
-            if (block.type == BlockType.SYSTEM_WIDGET || block.type == BlockType.PHOTO_GALLERY) {
+            if (isSelected && hasHeightHandle(block)) {
                 val latestHeightDp by rememberUpdatedState(block.heightDp)
                 val latestOnSetHeightDp by rememberUpdatedState(onSetHeightDp)
                 var liveHeightPx by remember(block.id) {
@@ -901,7 +738,7 @@ private fun SmallControlChip(label: String, onClick: () -> Unit) {
     }
 }
 
-private fun blockTypeKoreanLabel(block: DashboardBlock): String = when (block.type) {
+internal fun blockTypeKoreanLabel(block: DashboardBlock): String = when (block.type) {
     BlockType.CUSTOM_TITLE -> "타이틀"
     BlockType.CLOCK_DATE -> "시계·날짜"
     BlockType.WEATHER_CARD -> "날씨"
@@ -2087,7 +1924,7 @@ private fun PinnedAppsCard(
                 letterSpacing = 0.5.sp,
                 maxLines = 1
             )
-            if (editMode || resolvedApps.isEmpty()) {
+            if (!editMode && resolvedApps.isEmpty()) {
                 Text(
                     text = "편집",
                     color = colors.accent,

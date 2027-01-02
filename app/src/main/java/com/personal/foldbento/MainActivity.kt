@@ -59,7 +59,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -97,6 +96,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -121,6 +121,9 @@ import com.personal.foldbento.theme.FoldBentoTheme
 import com.personal.foldbento.simple.SimpleModeHost
 import com.personal.foldbento.theme.LocalBentoColors
 import com.personal.foldbento.theme.MatrixBackgroundOverlay
+import com.personal.foldbento.ui.besideSelectedWidget
+import com.personal.foldbento.ui.WidgetActionBar
+import com.personal.foldbento.ui.DeleteWidgetDialog
 import com.personal.foldbento.ui.BentoRowSpec
 import com.personal.foldbento.ui.balanceBentoColumns
 import com.personal.foldbento.ui.AddBlockBottomSheet
@@ -861,8 +864,28 @@ private fun LauncherRootScreen(
         )
     } else {
 
+    var selectedBlockId by remember { mutableStateOf<String?>(null) }
+    var deletingBlockId by remember { mutableStateOf<String?>(null) }
+    val pageDrags = remember { HashMap<String, WidgetDragState>() }
+    LaunchedEffect(editMode, foldMode, pagerState.currentPage) { selectedBlockId = null }
+
+    val selectedBlock = if (editMode) state.blocks.firstOrNull { it.id == selectedBlockId && it.tabId == activeTab.id } else null
+    val glide: (() -> Unit) -> Unit = { change -> pageDrags[activeTab.id]?.rearrange { change() } ?: change() }
+    state.blocks.firstOrNull { it.id == deletingBlockId }?.let { block ->
+        DeleteWidgetDialog(
+            block = block,
+            onDelete = {
+                selectedBlockId = null
+                glide { viewModel.deleteBlock(block.id) }
+            },
+            onDismiss = { deletingBlockId = null }
+        )
+    }
+
     BackHandler(enabled = editMode || pagerState.currentPage != 0) {
-        if (editMode) {
+        if (editMode && selectedBlockId != null) {
+            selectedBlockId = null
+        } else if (editMode) {
             viewModel.toggleEditMode(false)
         } else {
             scope.launch { pagerState.animateScrollToPage(0) }
@@ -936,11 +959,13 @@ private fun LauncherRootScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${if (foldMode == FoldMode.MAIN) "펼침" else "닫힘"} · ${activeTab.title}",
+                                text = "누르면 선택 · 길게 눌러 이동",
                                 color = colors.darkCardFg,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (canUndo) {
@@ -959,18 +984,6 @@ private fun LauncherRootScreen(
                                         Icon(Icons.AutoMirrored.Rounded.Undo, "되돌리기", tint = colors.darkCardFg, modifier = Modifier.size(14.dp))
                                         Text("되돌리기", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(colors.darkCardFg.copy(alpha = 0.14f))
-                                        .clickable { showSettingsSheet = true }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Palette, null, tint = colors.darkCardFg, modifier = Modifier.size(13.dp))
-                                    Text("테마", color = colors.darkCardFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1091,6 +1104,10 @@ private fun LauncherRootScreen(
                                 com.personal.foldbento.ui.findDropSpot(rows, column, id, held.gridUnits() >= 4, finger, pageGapPx, empty)
                             }
                             if (editMode) com.personal.foldbento.ui.WidgetEdgeScroll(drag)
+                            androidx.compose.runtime.DisposableEffect(drag, tab.id) {
+                                pageDrags[tab.id] = drag
+                                onDispose { if (pageDrags[tab.id] === drag) pageDrags.remove(tab.id) }
+                            }
                             fun liftedZ(row: PackedRow) = if (row.blocks().any { it.id == drag.liftedId }) 1f else 0f
 
                             val renderBlock: @Composable (DashboardBlock, Boolean, Boolean, Int) -> Unit = { blk, isHalf, matchHeight, modIdx ->
@@ -1153,19 +1170,21 @@ private fun LauncherRootScreen(
                                             val next = if (state.styleMode == StyleMode.MATRIX) StyleMode.COLOR else StyleMode.MATRIX
                                             viewModel.setStyleMode(next)
                                         },
-                                        onToggleWidthSpan = { drag.rearrange { viewModel.toggleBlockWidthSpan(blk.id) } },
                                         onToggleCollapsed = { viewModel.toggleBlockCollapsed(blk.id) },
                                         onMoveUp = { drag.rearrange { viewModel.moveBlock(blk.id, -1) } },
                                         onMoveDown = { drag.rearrange { viewModel.moveBlock(blk.id, 1) } },
-                                        onSwapColumn = { drag.rearrange { viewModel.swapBlockColumn(blk.id) } },
+                                        isSelected = selectedBlockId == blk.id,
+                                        onSelect = { selectedBlockId = blk.id },
                                         isDraggingBlock = held,
-                                        onDragHold = { drag.hold(blk.id, it) },
+                                        onDragHold = {
+                                            selectedBlockId = null
+                                            drag.hold(blk.id, it)
+                                        },
                                         onDragMove = { drag.move(it) },
                                         onDragRelease = { drag.release(it) },
                                         onResizeHeight = { delta -> viewModel.adjustBlockHeight(blk.id, delta) },
                                         onSetHeightDp = { newH -> viewModel.setBlockHeightDp(blk.id, newH) },
                                         onEditBlock = { editingBlockId = blk.id },
-                                        onDeleteBlock = { drag.rearrange { viewModel.deleteBlock(blk.id) } },
                                         onLaunchPackage = { pkg ->
                                             viewModel.recordRecentApp(pkg)
                                             viewModel.appsRepo.launchApp(pkg)
@@ -1269,7 +1288,7 @@ private fun LauncherRootScreen(
                                     .nestedScroll(gestureConnection)
                                     .then(if (editMode) Modifier.dropLine(drag, if (colors.isMatrix) colors.signalRed else colors.accent) else Modifier)
                                     .combinedClickable(
-                                        onClick = {},
+                                        onClick = { selectedBlockId = null },
                                         onDoubleClick = {
                                             if (!editMode && appsDrawerIdx >= 0) {
                                                 scope.launch { pagerState.animateScrollToPage(appsDrawerIdx) }
@@ -1381,6 +1400,22 @@ private fun LauncherRootScreen(
                                         }
                                     }
                                 }
+
+                                if (foldMode == FoldMode.MAIN && selectedBlock != null && tab.id == activeTab.id) {
+                                    androidx.compose.runtime.DisposableEffect(drag, selectedBlock.id) {
+                                        drag.watch(selectedBlock.id)
+                                        onDispose { drag.watch(null) }
+                                    }
+                                    WidgetActionBar(
+                                        block = selectedBlock,
+                                        foldMode = foldMode,
+                                        onResize = { drag.rearrange { viewModel.toggleBlockWidthSpan(selectedBlock.id) } },
+                                        onSwapColumn = { drag.rearrange { viewModel.swapBlockColumn(selectedBlock.id) } },
+                                        onEdit = { editingBlockId = selectedBlock.id },
+                                        onDelete = { deletingBlockId = selectedBlock.id },
+                                        modifier = Modifier.besideSelectedWidget(drag, selectedBlock, endInset = 80.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1465,30 +1500,33 @@ private fun LauncherRootScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .width(20.dp)
-                                    .height(1.dp)
-                                    .background(if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f))
-                            )
-                            val editBg by animateColorAsState(
-                                targetValue = if (editMode) (if (colors.isMatrix) colors.signalRed else colors.accent) else Color.Transparent,
-                                label = "duo-edit-bg"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(editBg)
-                                    .clickable { viewModel.toggleEditMode() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                    contentDescription = "배치 편집",
-                                    tint = if (editMode) Color.White else inactiveIconTint,
-                                    modifier = Modifier.size(19.dp)
+                            // Editing ends with the one "완료" button at the top.
+                            if (!editMode || activeTab.isAppsDrawer) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .height(1.dp)
+                                        .background(if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f))
                                 )
+                                val editBg by animateColorAsState(
+                                    targetValue = if (editMode) (if (colors.isMatrix) colors.signalRed else colors.accent) else Color.Transparent,
+                                    label = "duo-edit-bg"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(editBg)
+                                        .clickable { viewModel.toggleEditMode() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                        contentDescription = "배치 편집",
+                                        tint = if (editMode) Color.White else inactiveIconTint,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -1635,48 +1673,50 @@ private fun LauncherRootScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        if (!editMode || activeTab.isAppsDrawer) {
+                            Spacer(Modifier.height(10.dp))
 
-                        // Detached Circular Action Button below Tab Capsule (iPhone Duo style)
-                        val actionTint = if (colors.isMatrix) colors.signalRed else colors.darkCard
-                        val actionFg = if (colors.isMatrix) Color.White else colors.darkCardFg
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .shadow(14.dp, CircleShape, clip = false)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            actionTint.copy(alpha = 0.96f),
-                                            actionTint
+                            // Detached Circular Action Button below Tab Capsule (iPhone Duo style)
+                            val actionTint = if (colors.isMatrix) colors.signalRed else colors.darkCard
+                            val actionFg = if (colors.isMatrix) Color.White else colors.darkCardFg
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .shadow(14.dp, CircleShape, clip = false)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                actionTint.copy(alpha = 0.96f),
+                                                actionTint
+                                            )
                                         )
                                     )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.verticalGradient(
+                                            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
+                                        ),
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                        else if (editMode) viewModel.toggleEditMode(false)
+                                        else showAddSheet = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        activeTab.isAppsDrawer -> Icons.Rounded.Tune
+                                        editMode -> Icons.Rounded.Check
+                                        else -> Icons.Rounded.Add
+                                    },
+                                    contentDescription = "추가 및 편집",
+                                    tint = actionFg,
+                                    modifier = Modifier.size(23.dp)
                                 )
-                                .border(
-                                    width = 1.dp,
-                                    brush = Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.08f))
-                                    ),
-                                    shape = CircleShape
-                                )
-                                .clickable {
-                                    if (activeTab.isAppsDrawer) showSettingsSheet = true
-                                    else if (editMode) viewModel.toggleEditMode(false)
-                                    else showAddSheet = true
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    activeTab.isAppsDrawer -> Icons.Rounded.Tune
-                                    editMode -> Icons.Rounded.Check
-                                    else -> Icons.Rounded.Add
-                                },
-                                contentDescription = "추가 및 편집",
-                                tint = actionFg,
-                                modifier = Modifier.size(23.dp)
-                            )
+                            }
                         }
                     }
                 } else {
@@ -1694,7 +1734,20 @@ private fun LauncherRootScreen(
                         kotlin.math.round(it).toInt().coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
                     }
 
-                    Column(
+                    // The selected widget's buttons take the dock's place, within reach of the thumb.
+                    if (selectedBlock != null) WidgetActionBar(
+                        block = selectedBlock,
+                        foldMode = foldMode,
+                        onResize = { glide { viewModel.toggleBlockWidthSpan(selectedBlock.id) } },
+                        onSwapColumn = {},
+                        onEdit = { editingBlockId = selectedBlock.id },
+                        onDelete = { deletingBlockId = selectedBlock.id },
+                        onClose = { selectedBlockId = null },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
+                    ) else Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -1821,31 +1874,33 @@ private fun LauncherRootScreen(
                                 }
                             }
 
-                            val fabBg = if (colors.isMatrix) colors.signalRed else colors.darkCard
-                            val fabFg = if (colors.isMatrix) Color.White else colors.darkCardFg
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .shadow(12.dp, dockShape, clip = false)
-                                    .clip(dockShape)
-                                    .background(fabBg)
-                                    .clickable {
-                                        if (activeTab.isAppsDrawer) showSettingsSheet = true
-                                        else if (editMode) viewModel.toggleEditMode(false)
-                                        else showAddSheet = true
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = when {
-                                        activeTab.isAppsDrawer -> Icons.Rounded.Tune
-                                        editMode -> Icons.Rounded.Check
-                                        else -> Icons.Rounded.Add
-                                    },
-                                    contentDescription = "추가 및 편집",
-                                    tint = fabFg,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                            if (!editMode || activeTab.isAppsDrawer) {
+                                val fabBg = if (colors.isMatrix) colors.signalRed else colors.darkCard
+                                val fabFg = if (colors.isMatrix) Color.White else colors.darkCardFg
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .shadow(12.dp, dockShape, clip = false)
+                                        .clip(dockShape)
+                                        .background(fabBg)
+                                        .clickable {
+                                            if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                            else if (editMode) viewModel.toggleEditMode(false)
+                                            else showAddSheet = true
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            activeTab.isAppsDrawer -> Icons.Rounded.Tune
+                                            editMode -> Icons.Rounded.Check
+                                            else -> Icons.Rounded.Add
+                                        },
+                                        contentDescription = "추가 및 편집",
+                                        tint = fabFg,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                         }
                     }
