@@ -675,6 +675,7 @@ internal fun formatCompactWeatherSummaryKr(payloadJson: String, dayHint: String?
  */
 sealed class LocalRoutedIntent {
     data class DeviceControl(val argsJson: String) : LocalRoutedIntent()
+    data class WidgetUpdate(val argsJson: String) : LocalRoutedIntent()
     data class ScheduleQuery(val day: String) : LocalRoutedIntent()
     data class WeatherQuery(val region: String?, val day: String = "today") : LocalRoutedIntent()
     data class NearbyPlaces(val query: String) : LocalRoutedIntent()
@@ -741,8 +742,18 @@ object LocalIntentRouter {
         if (u.contains("이전 곡") || u.contains("이전곡")) {
             return LocalRoutedIntent.DeviceControl("""{"action":"media_control","value":"previous"}""")
         }
-        if (u.contains("음악 멈춰") || u.contains("노래 멈춰") || u.contains("일시정지") || u.contains("음악 재생") || u.contains("노래 틀어")) {
-            return LocalRoutedIntent.DeviceControl("""{"action":"media_control","value":"play_pause"}""")
+        if (u.contains("음악 멈춰") || u.contains("노래 멈춰") || u.contains("일시정지")) {
+            return LocalRoutedIntent.DeviceControl("""{"action":"media_control","value":"pause"}""")
+        }
+        Regex("^(?:(.+?)\\s*)?(?:노래|음악)?\\s*(?:좀\\s*)?(?:틀어|재생해)\\s*줘?$").find(u)?.let { m ->
+            val query = m.groupValues[1].trim().takeUnless { it in setOf("노래", "음악", "아무거나", "아무") }.orEmpty()
+            return LocalRoutedIntent.DeviceControl(
+                if (query.isEmpty()) """{"action":"media_control","value":"play"}"""
+                else JSONObject().put("action", "play_music").put("text", query).toString()
+            )
+        }
+        if (u.contains("음악 재생") || u.contains("노래 틀어")) {
+            return LocalRoutedIntent.DeviceControl("""{"action":"media_control","value":"play"}""")
         }
         if (u.contains("볼륨") || u.contains("소리")) {
             val pctMatch = Regex("(\\d{1,3})\\s*%").find(u)

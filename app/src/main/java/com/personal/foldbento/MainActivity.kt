@@ -861,6 +861,24 @@ private fun LauncherRootScreen(
     }
 
     val voicePreview by viewModel.voicePreview.collectAsState()
+    val voiceNotice by viewModel.voiceNotice.collectAsState()
+    val noticeBar: @Composable (Modifier) -> Unit = { modifier ->
+        voiceNotice?.let { notice ->
+            com.personal.foldbento.ui.VoiceNoticeBar(
+                notice = notice,
+                homeInFront = isHomeResumed,
+                isMusicPlaying = { viewModel.mediaControlHelper.syncPlayingState() },
+                onUndo = { viewModel.undoVoiceChange() },
+                onDelete = { viewModel.confirmVoiceDelete() },
+                onOpenMusic = {
+                    viewModel.dismissVoiceNotice(notice.id)
+                    viewModel.openMusicSearch(notice.lines.first(), notice.title)
+                },
+                onDismiss = { viewModel.dismissVoiceNotice(notice.id) },
+                modifier = modifier
+            )
+        }
+    }
     val simple = state.simpleMode
     var pickingSimple by remember { mutableStateOf(false) }
     if (simple.enabled || pickingSimple) {
@@ -887,6 +905,9 @@ private fun LauncherRootScreen(
             onOpenVoiceSettings = { openAiSettings() },
             onPickerClosed = { pickingSimple = false }
         )
+        if (settingsPage == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            noticeBar(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
+        }
     } else {
 
     var selectedBlockId by remember { mutableStateOf<String?>(null) }
@@ -1199,6 +1220,7 @@ private fun LauncherRootScreen(
                                         onMoveUp = { drag.rearrange { viewModel.moveBlock(blk.id, -1) } },
                                         onMoveDown = { drag.rearrange { viewModel.moveBlock(blk.id, 1) } },
                                         isSelected = selectedBlockId == blk.id,
+                                        changedByVoice = !editMode && voiceNotice?.blockIds?.contains(blk.id) == true,
                                         onSelect = { selectedBlockId = blk.id },
                                         isDraggingBlock = held,
                                         onDragHold = {
@@ -1957,6 +1979,13 @@ private fun LauncherRootScreen(
                     onDismissNearbyPlacesPopup = { viewModel.dismissNearbyPlacesPopup() }
                 )
             }
+
+            if (!editMode) noticeBar(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 16.dp, end = if (foldMode == FoldMode.MAIN) 80.dp else 16.dp, bottom = if (foldMode == FoldMode.MAIN) 16.dp else 86.dp)
+            )
 
             if (updateUi.latestRelease != null &&
                 !updateUi.bannerDismissed &&

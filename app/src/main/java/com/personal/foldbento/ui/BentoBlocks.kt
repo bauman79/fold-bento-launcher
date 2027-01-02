@@ -248,7 +248,8 @@ fun BentoBlockContainer(
     onRefreshMarketTicker: () -> Unit = {},
     onAddVoiceMemo: (String, String) -> Unit = { _, _ -> },
     onDeleteVoiceMemo: (String, String) -> Unit = { _, _ -> },
-    onCopyFeedback: (String) -> Unit = {}
+    onCopyFeedback: (String) -> Unit = {},
+    changedByVoice: Boolean = false
 ) {
     val colors = LocalBentoColors.current
     val haptic = LocalHapticFeedback.current
@@ -280,6 +281,7 @@ fun BentoBlockContainer(
                     shadowElevation = 28f
                 }
             }
+            .changedByVoice(changedByVoice, outerShape, colors.ink, colors.bg)
             .then(
                 if (editMode) {
                     Modifier.border(

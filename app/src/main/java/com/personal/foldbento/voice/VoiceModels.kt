@@ -361,7 +361,8 @@ object VoiceSystemPromptBuilder {
         val nearbyPlacesClause = "사용자가 '주변 맛집', '근처 카페', '여기 근처 식당/장소' 등 주변 장소를 추천해 달라고 하면 " +
             "반드시 recommend_nearby_places 도구를 호출한다. 도구 결과에 popup_shown:true가 오면 홈 화면 팝업 카드에 목록을 띄웠다고 짧게 안내하고 상위 2~3곳 이름만 간단히 읽어준다."
 
-        val deviceControlClause = "사용자가 할일 추가·완료, 다크/라이트 테마 전환, 탭 이동, 앱 실행(예: 유튜브/카톡 열어줘), 알람·타이머 설정, 전화·문자 창 열기, 음악 재생/다음곡/볼륨 조절, 또는 오늘 하루 브리핑(할일+일정+날씨)을 요청하면 반드시 control_device 도구를 호출해 즉시 실행하고 짧게 결과를 알려준다."
+        val deviceControlClause = "사용자가 할일 추가·완료, 다크/라이트 테마 전환, 탭 이동, 앱 실행(예: 유튜브/카톡 열어줘), 알람·타이머 설정, 전화·문자 창 열기, 음악 찾아 틀기(play_music)·이어 재생·멈춤·다음곡/볼륨 조절, 또는 오늘 하루 브리핑(할일+일정+날씨)을 요청하면 반드시 control_device 도구를 호출해 즉시 실행하고 짧게 결과를 알려준다. " +
+            WidgetCommands.PROMPT
 
         return "너는 사용자의 홈 화면에 사는 ${if (avatarPersona) "친구" else "동반자"} '$safeName'이다. " +
             "${tonePreset.promptRule}$personalityClause " +

@@ -951,14 +951,14 @@ class VoiceSessionController(
                 }
             }
 
-            DeviceControlEngine.TOOL_NAME -> {
+            DeviceControlEngine.TOOL_NAME, WidgetCommands.TOOL_NAME -> {
                 val engine = deviceControlEngine
                 if (engine == null) {
                     activeClient?.sendToolResult(callId, toolName, """{"status":"unavailable"}""", true)
                     return
                 }
                 scope.launch(ioDispatcher) {
-                    val resultJson = engine.executeToolCall(argumentsJson)
+                    val resultJson = if (toolName == WidgetCommands.TOOL_NAME) engine.updateWidget(argumentsJson) else engine.executeToolCall(argumentsJson)
                     if (sessionId != sessionSeq.get()) return@launch
                     val msg = runCatching { JSONObject(resultJson).optString("message", "") }.getOrDefault("")
                     if (msg.isNotBlank()) {
@@ -1392,7 +1392,8 @@ class VoiceSessionController(
         val settings = activeSettings
         scope.launch(ioDispatcher) {
             if (sessionId != sessionSeq.get()) return@launch
-            val routed = LocalIntentRouter.route(clean)
+            val routed = deviceControlEngine?.localWidgetCommand(clean)?.let { LocalRoutedIntent.WidgetUpdate(it.toString()) }
+                ?: LocalIntentRouter.route(clean)
             var contextHint = ""
             var grounding: VoiceGroundingInfo? = null
             var directReply: String? = null
@@ -1408,6 +1409,10 @@ class VoiceSessionController(
                     } else {
                         directReply = obj?.optString("message", "").orEmpty().ifBlank { "요청을 처리했습니다." }
                     }
+                }
+                is LocalRoutedIntent.WidgetUpdate -> {
+                    val obj = runCatching { JSONObject(deviceControlEngine?.updateWidget(routed.argsJson).orEmpty()) }.getOrNull()
+                    directReply = obj?.optString("message", "").orEmpty().ifBlank { "요청을 처리했습니다." }
                 }
                 is LocalRoutedIntent.ScheduleQuery -> {
                     usedPrivateSchedule = true

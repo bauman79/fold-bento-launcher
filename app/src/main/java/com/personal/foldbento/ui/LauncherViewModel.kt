@@ -9,6 +9,12 @@ import com.personal.foldbento.voice.avatarName
 import com.personal.foldbento.voice.characterForNewWidget
 import com.personal.foldbento.voice.dressed
 import com.personal.foldbento.voice.restoreLayout
+import com.personal.foldbento.voice.MEMO_PLACEHOLDER
+import com.personal.foldbento.voice.MusicSearch
+import com.personal.foldbento.voice.TodoEdit
+import com.personal.foldbento.voice.VoiceNotice
+import com.personal.foldbento.voice.WidgetCommands
+import com.personal.foldbento.voice.WidgetEdit
 import com.personal.foldbento.voice.AvatarProfile
 import com.personal.foldbento.voice.avatarProfile
 import com.personal.foldbento.voice.withAvatarProfile
@@ -83,14 +89,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         context = application,
         host = object : com.personal.foldbento.voice.DeviceControlHost {
             override fun addTodoItem(text: String): String {
-                addTodo(text)
+                val item = com.personal.foldbento.model.TodoItem(id = UUID.randomUUID().toString(), title = text.trim())
+                applyVoiceEdit(WidgetEdit(todos = listOf(TodoEdit(null, item))), "할일 추가")
                 return text
             }
 
             override fun completeTodoItem(query: String): String? {
                 val target = _state.value.todos.firstOrNull { !it.done && it.title.contains(query, ignoreCase = true) }
                     ?: return null
-                toggleTodo(target.id)
+                applyVoiceEdit(WidgetEdit(todos = listOf(TodoEdit(target, target.copy(done = true)))), "할일 완료")
                 return target.title
             }
 
@@ -125,6 +132,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     ?: return null
                 appsRepo.launchApp(matched.packageName, matched.activityName)
                 return matched.label
+            }
+
+            override fun updateWidget(args: org.json.JSONObject): String = updateWidgetByVoice(args)
+
+            override fun localWidgetCommand(utterance: String) = WidgetCommands.localPhrase(utterance, _state.value.blocks)
+
+            override fun musicApp(name: String): Pair<String, String>? {
+                val apps = _installedApps.value
+                if (name.isNotBlank()) return com.personal.foldbento.data.KoreanSearchUtil.findBestApp(apps, name)?.let { it.packageName to it.label }
+                val installed = apps.associateBy { it.packageName }
+                val chosen = _state.value.blocks.filter { it.type == BlockType.MEDIA_PLAYER }.map { it.mediaAppPackage }
+                return (chosen + MusicSearch.SPOTIFY + mediaControlHelper.detectDefaultMusicPackage(installed.keys))
+                    .firstNotNullOfOrNull { installed[it] }?.let { it.packageName to it.label }
+            }
+
+            override fun onMusicRequested(packageName: String, appLabel: String, query: String) {
+                _voiceNotice.value = VoiceNotice(noticeSeq.incrementAndGet(), VoiceNotice.Kind.MUSIC, query, listOf(packageName, appLabel))
             }
 
             override fun buildDailyBriefingPayload(): org.json.JSONObject {
@@ -205,6 +229,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val initialSavedState: LauncherState? = launcherRepo.loadSavedStateSync()
     private val _state = MutableStateFlow(initialSavedState ?: LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
+
+    private val stateLock = Any()
+
+    private class VoiceStep(val edits: List<WidgetEdit>, val notes: List<String>, val at: Long)
+
+    private val voiceSteps = ArrayDeque<VoiceStep>()
+    private var pendingDelete: org.json.JSONObject? = null
+    private val noticeSeq = java.util.concurrent.atomic.AtomicLong()
+    private val _voiceNotice = MutableStateFlow<VoiceNotice?>(null)
+    val voiceNotice: StateFlow<VoiceNotice?> = _voiceNotice.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledApp>>(emptyList())
     val installedApps: StateFlow<List<InstalledApp>> = _installedApps.asStateFlow()
@@ -917,7 +951,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 widthSpan = 1,
                 type = type,
                 title = "QUICK MEMO",
-                memoText = "탭해서 바로 메모를 남겨보세요."
+                memoText = MEMO_PLACEHOLDER
             )
             BlockType.DDAY_CARD -> DashboardBlock(
                 id = UUID.randomUUID().toString(),
@@ -996,7 +1030,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 order = nextOrder,
                 widthSpan = 2,
                 type = type,
-                title = "매일 습관 체크",
+                title = "운동",
                 subtitle = "HABIT // DOT MATRIX"
             )
             BlockType.DEVICE_STATS -> DashboardBlock(
@@ -1153,6 +1187,66 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val nextVal = (blk.metricValue + delta).coerceAtLeast(0)
             blk.copy(metricValue = nextVal)
         }
+    }
+
+    private fun updateWidgetByVoice(args: org.json.JSONObject, confirmed: Boolean = false): String = synchronized(stateLock) {
+        if (args.optString("action") == WidgetCommands.UNDO) {
+            val undone = undoVoiceChange() ?: return """{"status":"error","message":"되돌릴 것이 없습니다."}"""
+            return org.json.JSONObject().put("status", "ok").put("message", "되돌렸습니다: $undone").toString()
+        }
+        val st = _state.value
+        val out = WidgetCommands.run(args, st.blocks, st.todos, shownFold, confirmed = confirmed)
+        if (out.needsConfirm) {
+            pendingDelete = args
+            _voiceNotice.value = VoiceNotice(
+                noticeSeq.incrementAndGet(), VoiceNotice.Kind.CONFIRM_DELETE, out.note, out.lost,
+                out.edit?.blocks.orEmpty().map { it.first.id }.toSet()
+            )
+        } else if (out.edit != null) applyVoiceEdit(out.edit, out.note)
+        return out.toJson()
+    }
+
+    /** Changes made in one breath share one line on screen and go back together. */
+    private fun applyVoiceEdit(edit: WidgetEdit, note: String) = synchronized(stateLock) {
+        updateState { it.copy(blocks = WidgetCommands.apply(edit, it.blocks), todos = WidgetCommands.applyTodos(edit, it.todos)) }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = voiceSteps.lastOrNull()?.takeIf { now - it.at < 3_000L && _voiceNotice.value?.kind == VoiceNotice.Kind.CHANGED }
+        if (last != null) voiceSteps.removeLast()
+        val step = VoiceStep(last?.edits.orEmpty() + edit, last?.notes.orEmpty() + note, now)
+        voiceSteps.addLast(step)
+        while (voiceSteps.size > 10) voiceSteps.removeFirst()
+        // A question about deleting stays until it is answered.
+        if (_voiceNotice.value?.kind != VoiceNotice.Kind.CONFIRM_DELETE) _voiceNotice.value = VoiceNotice(
+            noticeSeq.incrementAndGet(), VoiceNotice.Kind.CHANGED, step.notes.distinct().joinToString(" · "),
+            blockIds = step.edits.flatMap { e -> e.blocks.map { it.first.id } }.toSet()
+        )
+    }
+
+    /** Returns what was taken back, or null when nothing was changed by voice in the last ten minutes. */
+    fun undoVoiceChange(): String? = synchronized(stateLock) {
+        val step = voiceSteps.removeLastOrNull()?.takeIf { android.os.SystemClock.elapsedRealtime() - it.at < 600_000L } ?: return null
+        updateState { st ->
+            step.edits.asReversed().fold(st) { s, e -> s.copy(blocks = WidgetCommands.undo(e, s.blocks), todos = WidgetCommands.undoTodos(e, s.todos)) }
+        }
+        if (_voiceNotice.value?.kind == VoiceNotice.Kind.CHANGED) _voiceNotice.value = null
+        step.notes.distinct().joinToString(", ")
+    }
+
+    fun confirmVoiceDelete() {
+        val args = synchronized(stateLock) { pendingDelete.also { pendingDelete = null; _voiceNotice.value = null } } ?: return
+        updateWidgetByVoice(args, confirmed = true)
+    }
+
+    fun dismissVoiceNotice(id: Long) = synchronized(stateLock) {
+        if (_voiceNotice.value?.id == id) {
+            _voiceNotice.value = null
+            pendingDelete = null
+        }
+    }
+
+    fun openMusicSearch(packageName: String, query: String) {
+        runCatching { getApplication<Application>().startActivity(MusicSearch.searchIntent(packageName, query)) }
+            .onFailure { appsRepo.launchApp(packageName) }
     }
 
     private fun pushUndoSnapshot(contentToo: Boolean = false, tabsToo: Boolean = false) {
@@ -1973,7 +2067,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private var saveJob: kotlinx.coroutines.Job? = null
 
-    private fun updateState(transform: (LauncherState) -> LauncherState) {
+    /** Locked because the assistant can ask for several changes at once, each from its own thread. */
+    private fun updateState(transform: (LauncherState) -> LauncherState) = synchronized(stateLock) {
         val next = transform(_state.value)
         _state.value = next
         saveJob?.cancel()

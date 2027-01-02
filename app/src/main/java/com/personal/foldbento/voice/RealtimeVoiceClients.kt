@@ -501,8 +501,14 @@ class GeminiLiveClient(
                 fnDecls.put(
                     JSONObject()
                         .put("name", DeviceControlEngine.TOOL_NAME)
-                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
+                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악 찾아 틀기와 재생·볼륨 제어, 일일 브리핑을 수행한다.")
                         .put("parameters", DeviceControlEngine.parametersJson())
+                )
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", WidgetCommands.TOOL_NAME)
+                        .put("description", WidgetCommands.TOOL_DESCRIPTION)
+                        .put("parameters", WidgetCommands.parametersJson())
                 )
             }
             if (config.memoryToolEnabled) {
@@ -841,8 +847,15 @@ class OpenAiRealtimeClient(
                     JSONObject()
                         .put("type", "function")
                         .put("name", DeviceControlEngine.TOOL_NAME)
-                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악·볼륨 제어, 일일 브리핑을 수행한다.")
+                        .put("description", "할일 추가·완료, 테마 전환, 탭 이동, 앱 실행, 알람·타이머, 전화/문자 창 열기, 음악 찾아 틀기와 재생·볼륨 제어, 일일 브리핑을 수행한다.")
                         .put("parameters", DeviceControlEngine.parametersJson())
+                )
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", WidgetCommands.TOOL_NAME)
+                        .put("description", WidgetCommands.TOOL_DESCRIPTION)
+                        .put("parameters", WidgetCommands.parametersJson())
                 )
             }
             if (config.webSearchEnabled) {

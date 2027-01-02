@@ -25,6 +25,11 @@ interface DeviceControlHost {
     fun switchTabByName(query: String): String?
     fun launchAppByName(query: String): String?
     fun buildDailyBriefingPayload(): JSONObject
+    fun updateWidget(args: JSONObject): String = """{"status":"unavailable"}"""
+    fun localWidgetCommand(utterance: String): JSONObject? = null
+    /** The music app to search: package name and label. */
+    fun musicApp(name: String): Pair<String, String>? = null
+    fun onMusicRequested(packageName: String, appLabel: String, query: String) {}
 }
 
 class DeviceControlEngine(
@@ -57,6 +62,7 @@ class DeviceControlEngine(
                                         "call_contact",
                                         "sms_contact",
                                         "media_control",
+                                        "play_music",
                                         "set_volume",
                                         "get_briefing"
                                     )
@@ -66,19 +72,25 @@ class DeviceControlEngine(
                                 "description",
                                 "실행할 기기/런처 제어 동작: add_todo(할일 추가), complete_todo(할일 완료), set_theme(다크/라이트/시스템 테마), " +
                                     "switch_tab(탭 전환), launch_app(앱 실행), set_alarm(알람 설정), set_timer(타이머 설정), " +
-                                    "call_contact(전화 다이얼 열기), sms_contact(문자 창 열기), media_control(음악 재생/일시정지/다음곡/이전곡), " +
+                                    "call_contact(전화 다이얼 열기), sms_contact(문자 창 열기), media_control(듣던 음악 이어 재생/멈춤/다음곡/이전곡), " +
+                                    "play_music(가수·곡·분위기를 말하면 음악 앱에서 찾아 재생), " +
                                     "set_volume(볼륨 조절), get_briefing(할일+일정+날씨 종합 브리핑)"
                             )
                     )
-                    .put("text", JSONObject().put("type", "string").put("description", "할일 내용, 알람/타이머 라벨, 또는 문자 초안"))
-                    .put("target", JSONObject().put("type", "string").put("description", "앱 이름, 탭 이름, 또는 연락처 이름/전화번호"))
-                    .put("value", JSONObject().put("type", "string").put("description", "테마(dark/light/system), 미디어(play_pause/next/previous), 볼륨(up/down/mute 또는 0~100 숫자)"))
+                    .put("text", JSONObject().put("type", "string").put("description", "할일 내용, 알람/타이머 라벨, 문자 초안, 또는 play_music의 검색어(예: 아이유 밤편지)"))
+                    .put("target", JSONObject().put("type", "string").put("description", "앱 이름, 탭 이름, 연락처 이름/전화번호, 또는 사용자가 말한 음악 앱 이름"))
+                    .put("value", JSONObject().put("type", "string").put("description", "테마(dark/light/system), 미디어(play/pause/next/previous), play_music에서 가수 이름만 말했으면 artist, 볼륨(up/down/mute 또는 0~100 숫자)"))
                     .put("hour", JSONObject().put("type", "integer").put("description", "알람 시각 0~23"))
                     .put("minute", JSONObject().put("type", "integer").put("description", "알람 분 0~59"))
                     .put("duration_minutes", JSONObject().put("type", "integer").put("description", "타이머 시간(분, 1~180)"))
             )
             .put("required", JSONArray(listOf("action")))
     }
+
+    fun updateWidget(argumentsJson: String): String =
+        host.updateWidget(runCatching { JSONObject(argumentsJson) }.getOrNull() ?: JSONObject())
+
+    fun localWidgetCommand(utterance: String): JSONObject? = host.localWidgetCommand(utterance)
 
     fun executeToolCall(argumentsJson: String): String {
         val obj = runCatching { JSONObject(argumentsJson) }.getOrNull() ?: JSONObject()
@@ -133,10 +145,24 @@ class DeviceControlEngine(
             "call_contact" -> openDialerForContact(target.ifBlank { text })
             "sms_contact" -> openSmsForContact(target, text)
             "media_control" -> dispatchMediaControl(value.ifBlank { "play_pause" })
+            "play_music" -> playMusic(text, target, artistOnly = value == "artist")
             "set_volume" -> adjustMediaVolume(value.ifBlank { "up" })
             "get_briefing" -> host.buildDailyBriefingPayload().toString()
             else -> errorJson("지원하지 않는 기기 제어 명령입니다: $action")
         }
+    }
+
+    /** Asks the music app to find and play. Whether it really plays is up to the app, so the answer never claims it does. */
+    private fun playMusic(query: String, appName: String, artistOnly: Boolean): String {
+        if (query.isBlank()) return dispatchMediaControl("play")
+        val (pkg, label) = host.musicApp(appName)
+            ?: return errorJson(if (appName.isBlank()) "음악을 찾아 재생할 수 있는 앱이 설치되어 있지 않습니다." else "'$appName' 음악 앱을 찾지 못했습니다.")
+        val ctx = context ?: return okJson("${label}에 '$query' 재생 요청 준비 완료")
+        val opened = runCatching { ctx.startActivity(MusicSearch.playIntent(pkg, query, artistOnly)) }.isSuccess ||
+            runCatching { ctx.startActivity(MusicSearch.searchIntent(pkg, query)) }.isSuccess
+        if (!opened) return errorJson("${label}에서 음악 검색을 열지 못했습니다.")
+        host.onMusicRequested(pkg, label, query)
+        return okJson("${label}에 '$query' 재생을 요청했습니다. 바로 재생되는지는 확인할 수 없습니다.")
     }
 
     private fun launchSystemAlarm(hour: Int, minute: Int, label: String): String {
