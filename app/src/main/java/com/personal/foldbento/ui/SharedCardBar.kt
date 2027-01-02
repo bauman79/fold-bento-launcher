@@ -106,7 +106,9 @@ internal fun SharedCardBar(
         }
         if (card.stage == Stage.READING) LinearProgressIndicator(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)), color = colors.solid, trackColor = colors.surfaceAlt)
         if (card.stage == Stage.FAILED && (kind == SharedKind.PAGE || kind == SharedKind.VIDEO)) {
-            Text("보던 화면을 캡처해서 공유하면 그 화면을 보고 이야기할 수 있어요.", color = colors.ink, fontSize = 15.sp, lineHeight = 21.sp)
+            Text(
+                // A time past the end may be why; asking for the whole video is the user's choice, never a silent retry.
+                if (card.seenMinutes != null) "고른 시간이 영상보다 길 수도 있어요. 끝까지 봤다면 '다 봤어'를 눌러 주세요." else "보던 화면을 캡처해서 공유하면 그 화면을 보고 이야기할 수 있어요.", color = colors.ink, fontSize = 15.sp, lineHeight = 21.sp)
         }
         if (talking && card.stage == Stage.READY && (userWords.isNotBlank() || reply.isNotBlank())) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (userWords.isNotBlank()) Text("나: $userWords", color = colors.muted, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -114,7 +116,7 @@ internal fun SharedCardBar(
         }
         if (picking) {
             var minutes by remember(card.id) { mutableIntStateOf(card.seenMinutes ?: ((card.item.startSec + 59) / 60).coerceAtLeast(5)) }
-            fun move(by: Int) { minutes = (minutes + by).coerceIn(1, if (card.lengthSec > 0) (card.lengthSec + 59) / 60 else 600) }
+            fun move(by: Int) { minutes = (minutes + by).coerceIn(1, 600) }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf(-10, -1).forEach { Step(it) { move(it) } }
                 Text("${minutes}분까지", Modifier.weight(1f), color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
@@ -124,7 +126,9 @@ internal fun SharedCardBar(
         } else when (card.stage) {
             Stage.ASK -> Buttons("보는 중" to { picking = true }, "다 봤어" to { onSeen(null) })
             Stage.READING -> Buttons("그만 보기" to onClose, null)
-            Stage.FAILED -> if (kind == SharedKind.PAGE) Buttons("닫기" to onClose, "다시 하기" to onRetry, "페이지 열기" to onOpen) else Buttons("닫기" to onClose, "다시 하기" to onRetry)
+            Stage.FAILED -> if (kind == SharedKind.PAGE) Buttons("닫기" to onClose, "다시 하기" to onRetry, "페이지 열기" to onOpen)
+            else if (card.seenMinutes != null) Buttons("닫기" to onClose, "시간 고치기" to { picking = true }, "다 봤어" to { onSeen(null) })
+            else Buttons("닫기" to onClose, "다시 하기" to onRetry)
             Stage.READY -> when {
                 !talking && card.seenMinutes != null -> Buttons("그만 보기" to onClose, "더 봤어" to { picking = true }, "이야기하기" to onTalk)
                 !talking -> Buttons("그만 보기" to onClose, "이야기하기" to onTalk)

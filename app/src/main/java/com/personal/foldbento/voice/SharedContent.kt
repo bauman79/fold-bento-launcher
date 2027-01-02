@@ -37,8 +37,6 @@ data class SharedCard(
     val thumb: Bitmap? = null,
     /** How far the user has watched; null is the whole video. */
     val seenMinutes: Int? = null,
-    /** Length of the video, 0 while unknown. */
-    val lengthSec: Int = 0,
     val message: String = ""
 ) {
     enum class Stage { ASK, READING, READY, FAILED }
@@ -213,10 +211,6 @@ class SharedContentReader(
     fun videoTitle(url: String): String = runCatching {
         JSONObject(String(get("https://www.youtube.com/oembed?format=json&url=$url", 100_000).first)).optString("title")
     }.getOrDefault("")
-
-    fun videoLength(url: String): Int = runCatching {
-        Regex("\"lengthSeconds\":\"(\\d+)\"").find(String(get(url, 3_000_000).first))?.groupValues?.get(1)?.toInt()
-    }.getOrNull() ?: 0
 
     fun picture(url: String): Bitmap? = runCatching {
         val bytes = get(url.replaceFirst("http://", "https://"), 3_000_000).first

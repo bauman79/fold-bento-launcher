@@ -1824,8 +1824,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val thumb = sharedReader.picture("https://i.ytimg.com/vi/${item.url.takeLast(11)}/mqdefault.jpg")
             updateShared(card.id) { it.copy(thumb = thumb) }
-            val length = sharedReader.videoLength(item.url)
-            updateShared(card.id) { it.copy(lengthSec = length) }
         }
         sharedJob = viewModelScope.launch {
             kotlinx.coroutines.withTimeoutOrNull(2_500L) { naming.join() }
@@ -1845,8 +1843,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Reads, or reads again after the user watched further. The card tells how it went. */
     private suspend fun lookAtShared(id: Long): Boolean = sharedLock.withLock {
-        // Watching past the end is the whole video.
-        updateShared(id) { c -> c.copy(stage = SharedCard.Stage.READING, seenMinutes = c.seenMinutes?.takeUnless { c.lengthSec in 1..it * 60 }) }
+        updateShared(id) { it.copy(stage = SharedCard.Stage.READING) }
         val card = _sharedCard.value?.takeIf { it.id == id } ?: return false
         runCatching {
             val item = card.item
