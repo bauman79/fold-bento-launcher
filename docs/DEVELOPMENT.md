@@ -4,7 +4,7 @@
 
 - 저장소: `https://github.com/bauman79/fold-bento-launcher` (**공개 저장소**)
 - 앱 ID: `com.personal.foldbento`
-- 현재 버전: `versionCode = 58`, `versionName = "4.10.1"` (`app/build.gradle.kts`)
+- 현재 버전: `versionCode = 59`, `versionName = "4.11.0"` (`app/build.gradle.kts`)
 - 대상 기기: Galaxy Z Fold8 (`arm64-v8a`, `minSdk = 29`, `targetSdk = 35`)
 
 > [!CAUTION]
@@ -105,7 +105,7 @@ fold-bento-launcher/
 ```bash
 ./gradlew testDebugUnitTest --no-daemon
 ```
-(`v4.10.1` 기준 `223 tests completed, 0 failed`)
+(`v4.11.0` 기준 `231 tests completed, 0 failed`)
 
 ### 4-2. 모리 B4 `MotionChecks.java` JVM 계약 검사 (PASS 25 기준)
 필요 파일:
@@ -180,3 +180,8 @@ scripts/release.sh --publish  # 확인을 통과하면 main, APK, GitHub Release
 - `checks/`, `docs/`는 앱 APK 빌드에 포함되지 않으며 포함시키지 말 것.
 - 기존 `LauncherState` 직렬화 필드를 삭제/이름 변경하면 사용자 저장 설정이 깨질 수 있으므로 신규 필드는 항상 기본값과 함께 추가할 것.
 - `MotionChecks.java`의 **PASS 25**를 반드시 유지하고, 수정 사항이 있으면 검사를 추가할 것.
+
+## 폰 정보 도구 (v4.11.0)
+- `PhoneClock`(시각), `PhoneStatus`(배터리·알람·소리·인터넷·노래·걸음 수), `KoreanCalendar`(공휴일·음력)는 묻는 순간에만 읽는다. 두 온라인 AI에는 `PhoneTools.all()`로 함께 선언하고, 로컬 AI는 도구를 못 쓰므로 `handleLocalUtterance`에서 직접 답한다.
+- `NowPlayingAccess`는 재생 중인 노래를 보는 데 필요한 알림 접근 권한을 위해서만 있다. 알림을 읽는 코드를 넣지 않는다.
+- 공휴일 규칙이 바뀌면 `KoreanCalendar.work`를 고치고 `app/src/test/resources/korean_holidays.txt`를 새 정답표로 바꾼다. 음력 표는 2049년까지다.

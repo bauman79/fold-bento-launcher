@@ -56,6 +56,7 @@ import com.personal.foldbento.model.CompanionCharacter
 import com.personal.foldbento.model.CompanionOutfit
 import com.personal.foldbento.model.on
 import com.personal.foldbento.theme.LocalBentoColors
+import com.personal.foldbento.voice.AndroidPhoneStatusReader
 import com.personal.foldbento.voice.AvatarCharacter
 import com.personal.foldbento.voice.AvatarCharacterPicker
 import com.personal.foldbento.voice.ConversationMemoryEntry
@@ -347,6 +348,33 @@ internal fun PlansPage(cx: SettingsContext) {
                     }
                 }
             }
+        }
+    }
+
+    val access by vm.phoneAccess.collectAsState()
+    LaunchedEffect(Unit) { vm.refreshPhoneAccess() }
+    SectionLabel("폰에서 더 알기")
+    SettingsCard {
+        SwitchRow("듣는 노래", if (v.nowPlayingEnabled) "폰에서 듣던 노래의 제목과 가수를 압니다" else "꺼짐 · \"이 노래 뭐야?\"에 답하려면 켜세요", v.nowPlayingEnabled) { on ->
+            set { it.copy(nowPlayingEnabled = on) }
+            if (on && !access.music) cx.host.requestMusicAccess()
+        }
+        if (v.nowPlayingEnabled && !access.music) {
+            Line()
+            SettingRow(
+                "알림 접근 허용이 필요합니다", "노래 정보만 쓰고 알림은 읽지 않습니다. 스위치가 흐리면 폰의 앱 정보 › ⋮ › 제한된 설정 허용을 먼저 누르세요",
+                trailing = { Pill("열기", strong = true, onClick = cx.host.requestMusicAccess) }
+            )
+        }
+        Line()
+        if (AndroidPhoneStatusReader.stepsSupported) SwitchRow("걸음 수", if (v.stepsEnabled) "오늘 걸음 수를 헬스 커넥트에서 읽습니다" else "꺼짐 · \"오늘 얼마나 걸었어?\"에 답하려면 켜세요", v.stepsEnabled) { on ->
+            set { it.copy(stepsEnabled = on) }
+            if (on && !access.steps) cx.host.requestSteps()
+        } else SettingRow("걸음 수", "안드로이드 14부터 쓸 수 있습니다")
+        if (v.stepsEnabled && AndroidPhoneStatusReader.stepsSupported) {
+            Line()
+            if (!access.steps) SettingRow("걸음 수 권한이 필요합니다", "허용해야 오늘 걸음 수를 볼 수 있습니다", trailing = { Pill("허용", strong = true, onClick = cx.host.requestSteps) })
+            else SettingRow("삼성 헬스 연결", "걸음이 안 나오면 삼성 헬스 설정에서 헬스 커넥트를 켜세요")
         }
     }
 

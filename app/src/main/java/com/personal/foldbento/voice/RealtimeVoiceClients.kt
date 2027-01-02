@@ -36,7 +36,7 @@ data class VoiceSessionConfig(
     val sharedToolEnabled: Boolean = false,
     val cameraToolEnabled: Boolean = false,
     /** Off only where nobody answers tool calls (the voice preview). */
-    val clockToolEnabled: Boolean = true
+    val phoneToolsEnabled: Boolean = true
 )
 
 /**
@@ -468,12 +468,9 @@ class GeminiLiveClient(
             }
 
             val fnDecls = JSONArray()
-            if (config.clockToolEnabled) fnDecls.put(
-                JSONObject()
-                    .put("name", PhoneClock.TOOL_NAME)
-                    .put("description", PhoneClock.TOOL_DESCRIPTION)
-                    .put("parameters", PhoneClock.parametersJson())
-            )
+            if (config.phoneToolsEnabled) PhoneTools.all().forEach { tool ->
+                fnDecls.put(JSONObject().put("name", tool.name).put("description", tool.description).put("parameters", tool.parameters))
+            }
             if (config.weatherToolEnabled) {
                 fnDecls.put(
                     JSONObject()
@@ -823,13 +820,11 @@ class OpenAiRealtimeClient(
                 )
 
             val toolsArr = JSONArray()
-            if (config.clockToolEnabled) toolsArr.put(
-                JSONObject()
-                    .put("type", "function")
-                    .put("name", PhoneClock.TOOL_NAME)
-                    .put("description", PhoneClock.TOOL_DESCRIPTION)
-                    .put("parameters", PhoneClock.parametersJson())
-            )
+            if (config.phoneToolsEnabled) PhoneTools.all().forEach { tool ->
+                toolsArr.put(
+                    JSONObject().put("type", "function").put("name", tool.name).put("description", tool.description).put("parameters", tool.parameters)
+                )
+            }
             if (config.weatherToolEnabled) {
                 toolsArr.put(
                     JSONObject()

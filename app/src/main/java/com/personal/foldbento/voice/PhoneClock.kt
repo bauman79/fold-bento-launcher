@@ -28,6 +28,8 @@ object PhoneClock {
         )
         .put("required", JSONArray())
 
+    fun today(nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): java.time.LocalDate = at(nowMillis, zone).toLocalDate()
+
     private fun at(nowMillis: Long, zone: ZoneId): ZonedDateTime = Instant.ofEpochMilli(nowMillis).atZone(zone)
 
     /** Written out by hand: "오전 12시" for midnight is read two ways, and the phone's locale must not change it. */

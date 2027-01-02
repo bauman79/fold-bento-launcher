@@ -77,7 +77,7 @@ class VoicePreviewer(
                 provider = provider, model = model, voice = voice,
                 systemInstruction = "너는 성우다. 사용자가 준 한국어 문장을 자연스럽게 그대로 한 번만 읽는다. 다른 말은 덧붙이지 않는다.",
                 scheduleToolEnabled = false, weatherToolEnabled = false, nearbyPlacesToolEnabled = false,
-                deviceControlToolEnabled = false, memoryToolEnabled = false, clockToolEnabled = false
+                deviceControlToolEnabled = false, memoryToolEnabled = false, phoneToolsEnabled = false
             ),
             object : RealtimeVoiceListener {
                 override fun onSessionReady(sessionId: Long) {

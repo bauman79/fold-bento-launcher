@@ -164,6 +164,8 @@ data class VoiceSettings(
     val defaultWeatherRegion: String = "서울",       // Default weather region for get_weather
     val conversationMemoryEnabled: Boolean = true,  // On-device long-term memory; only the user deletes it
     val cameraLookEnabled: Boolean = false,         // Default OFF: turned on after the user accepts the camera notice
+    val nowPlayingEnabled: Boolean = false,         // Default OFF: needs Android's notification access
+    val stepsEnabled: Boolean = false,              // Default OFF: needs the Health Connect permission
     val idleTimeoutSec: Int = 15,
     val maxSessionSec: Int = 300,
     val outputGain: Float = 1.25f,                  // Clean loudspeaker gain (1.0f=normal, 1.25f=clear, 1.6f=loud)

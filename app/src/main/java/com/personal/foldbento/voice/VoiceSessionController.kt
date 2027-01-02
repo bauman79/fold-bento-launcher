@@ -34,6 +34,7 @@ class VoiceSessionController(
     private val localSpeechRecognizer: AndroidKoreanSpeechRecognizer? = null,
     private val memoryStore: ConversationMemoryRepository? = null,
     private val lookCamera: LookCamera? = null,
+    private val phoneStatus: PhoneStatusReader? = null,
     /** Answers the assistant's second look at what the user shared. */
     private val sharedLook: ((JSONObject) -> String)? = null,
     private val webSearchRunner: (String, String) -> WebSearchResult = { apiKey, query ->
@@ -381,7 +382,7 @@ class VoiceSessionController(
                 AvatarPersona.situation(now, last)
             } else "",
             sharedClause = sharedClause,
-            clockClause = PhoneClock.promptClause(nowMillisProvider()),
+            clockClause = PhoneClock.promptClause(nowMillisProvider()) + " " + PhoneStatus.PROMPT,
             cameraEnabled = avatarPersona && settings.cameraLookEnabled && lookCamera != null
         )
         val config = VoiceSessionConfig(
@@ -914,6 +915,13 @@ class VoiceSessionController(
             PhoneClock.TOOL_NAME ->
                 activeClient?.sendToolResult(callId, toolName, PhoneClock.execute(argumentsJson, nowMillisProvider()), true)
 
+            KoreanCalendar.TOOL_NAME, PhoneStatus.TOOL_NAME -> scope.launch(ioDispatcher) {
+                val res = if (toolName == PhoneStatus.TOOL_NAME) PhoneStatus.execute(argumentsJson, phoneStatus, nowMillisProvider())
+                else KoreanCalendar.execute(argumentsJson, PhoneClock.today(nowMillisProvider()))
+                if (sessionId != sessionSeq.get() || activeTurn != turnSeq.get()) return@launch
+                activeClient?.sendToolResult(callId, toolName, res, true)
+            }
+
             ScheduleQueryEngine.TOOL_NAME -> handleScheduleTool(sessionId, callId, argumentsJson)
 
             ScheduleQueryEngine.WRITE_TOOL_NAME -> {
@@ -1417,6 +1425,17 @@ class VoiceSessionController(
         PhoneClock.asked(clean)?.let {
             // Not remembered: a time is wrong a minute later.
             speakLocalAndContinue(sessionId, clean, PhoneClock.answer(it, nowMillisProvider(), casualTone), saveMemory = false)
+            return
+        }
+        KoreanCalendar.localAnswer(clean, PhoneClock.today(nowMillisProvider()), casualTone)?.let {
+            speakLocalAndContinue(sessionId, clean, it, saveMemory = false)
+            return
+        }
+        PhoneStatus.asked(clean)?.let { topic ->
+            scope.launch(ioDispatcher) {
+                val said = PhoneStatus.answer(topic, phoneStatus, nowMillisProvider(), casualTone)
+                if (sessionId == sessionSeq.get()) speakLocalAndContinue(sessionId, clean, said, saveMemory = false)
+            }
             return
         }
         val fact = if (activeSettings.conversationMemoryEnabled && memoryStore != null) MemoryCommands.factToRemember(clean) else null

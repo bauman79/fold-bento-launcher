@@ -49,7 +49,7 @@ class V4101PhoneClockTest {
     }
 
     private fun config(clock: Boolean) = VoiceSessionConfig(
-        provider = VoiceProvider.GEMINI_LIVE, model = "m", voice = "v", systemInstruction = "s", scheduleToolEnabled = false, clockToolEnabled = clock
+        provider = VoiceProvider.GEMINI_LIVE, model = "m", voice = "v", systemInstruction = "s", scheduleToolEnabled = false, phoneToolsEnabled = clock
     )
 
     @Test fun bothCloudVoicesCanReadTheClock() {

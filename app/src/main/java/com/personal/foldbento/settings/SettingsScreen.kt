@@ -107,6 +107,8 @@ class SettingsHost(
     val pickLocalModel: () -> Unit,
     val requestMic: () -> Unit,
     val requestCalendar: () -> Unit,
+    val requestSteps: () -> Unit,
+    val requestMusicAccess: () -> Unit,
     val saveBackup: () -> Unit,
     val loadBackup: () -> Unit,
     val openHomeSettings: () -> Unit,

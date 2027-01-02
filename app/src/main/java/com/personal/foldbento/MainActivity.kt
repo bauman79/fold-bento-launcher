@@ -405,6 +405,14 @@ class MainActivity : ComponentActivity() {
                     onRequestLocationPermission = {
                         requestPermissionLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
+                    onRequestStepsPermission = {
+                        requestPermissionLauncher.launch(com.personal.foldbento.voice.AndroidPhoneStatusReader.STEPS_PERMISSION)
+                    },
+                    onRequestMusicAccess = {
+                        if (com.personal.foldbento.voice.AndroidPhoneStatusReader.musicAccessIntents(this@MainActivity).none { runCatching { startActivity(it) }.isSuccess }) {
+                            viewModel.showToast("폰 설정의 알림 접근에서 Fold Bento를 켜 주세요")
+                        }
+                    },
                     onRequestMicPermission = {
                         requestPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                     },
@@ -477,6 +485,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isHomeResumed.value = true
         viewModel.homeInFront.value = true
+        viewModel.refreshPhoneAccess()
         currentFocus?.clearFocus()
         runCatching {
             val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -777,6 +786,8 @@ private fun LauncherRootScreen(
     onRequestMediaPermission: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onRequestStepsPermission: () -> Unit,
+    onRequestMusicAccess: () -> Unit,
     onPickPhotosForBlock: (String) -> Unit,
     onPickWallpaper: () -> Unit,
     onStartWidgetPick: (AppWidgetProviderInfo, FoldMode, String) -> Unit,
@@ -2284,6 +2295,8 @@ private fun LauncherRootScreen(
             pickLocalModel = onPickLocalModelFile,
             requestMic = onRequestMicPermission,
             requestCalendar = onRequestCalendarPermission,
+            requestSteps = onRequestStepsPermission,
+            requestMusicAccess = onRequestMusicAccess,
             saveBackup = { showBackupSave = true },
             loadBackup = onImportBackup,
             openHomeSettings = onOpenHomeSettings,

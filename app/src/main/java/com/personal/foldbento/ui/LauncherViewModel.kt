@@ -201,7 +201,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         localSpeechRecognizer = localSpeechRecognizer,
         memoryStore = conversationMemoryStore,
         sharedLook = { lookAgain(it) },
-        lookCamera = lookCamera
+        lookCamera = lookCamera,
+        phoneStatus = com.personal.foldbento.voice.AndroidPhoneStatusReader(application) { _state.value.voiceSettings }
     )
 
     private val voicePreviewer = com.personal.foldbento.voice.VoicePreviewer(
@@ -283,6 +284,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _hasCalendarPermission = MutableStateFlow(calendarReader.hasCalendarPermission())
     val hasCalendarPermission: StateFlow<Boolean> = _hasCalendarPermission.asStateFlow()
+
+    data class PhoneAccess(val steps: Boolean, val music: Boolean)
+    private val _phoneAccess = MutableStateFlow(PhoneAccess(steps = false, music = false))
+    val phoneAccess: StateFlow<PhoneAccess> = _phoneAccess.asStateFlow()
 
     private val _hasMediaPermission = MutableStateFlow(galleryManager.hasMediaImagesPermission())
     val hasMediaPermission: StateFlow<Boolean> = _hasMediaPermission.asStateFlow()
@@ -681,7 +686,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshCalendarEvents()
     }
 
+    private fun phoneAccess() = PhoneAccess(
+        steps = com.personal.foldbento.voice.AndroidPhoneStatusReader.mayReadSteps(getApplication()),
+        music = com.personal.foldbento.voice.AndroidPhoneStatusReader.maySeeMusic(getApplication())
+    )
+
+    /** Both are given outside this app, so they are read again whenever it comes back. */
+    fun refreshPhoneAccess() {
+        _phoneAccess.value = phoneAccess()
+    }
+
     fun onPermissionsUpdated() {
+        refreshPhoneAccess()
         _hasCalendarPermission.value = calendarReader.hasCalendarPermission()
         _hasMediaPermission.value = galleryManager.hasMediaImagesPermission()
         _hasLocationPermission.value = weatherRepo.hasLocationPermission(getApplication())
