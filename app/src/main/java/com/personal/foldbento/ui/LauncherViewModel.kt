@@ -9,6 +9,9 @@ import com.personal.foldbento.voice.avatarName
 import com.personal.foldbento.voice.characterForNewWidget
 import com.personal.foldbento.voice.dressed
 import com.personal.foldbento.voice.restoreLayout
+import com.personal.foldbento.voice.AvatarProfile
+import com.personal.foldbento.voice.avatarProfile
+import com.personal.foldbento.voice.withAvatarProfile
 import com.personal.foldbento.voice.withAvatarUpdate
 import com.personal.foldbento.data.CalendarReader
 import com.personal.foldbento.data.GalleryManager
@@ -33,6 +36,7 @@ import com.personal.foldbento.model.canDeleteTab
 import com.personal.foldbento.model.on
 import com.personal.foldbento.model.other
 import com.personal.foldbento.model.screenName
+import com.personal.foldbento.model.withLayoutOf
 import com.personal.foldbento.model.withTabOn
 import com.personal.foldbento.model.withoutTab
 import com.personal.foldbento.model.FolderLayoutStyle
@@ -407,15 +411,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _updateUiState.value = _updateUiState.value.copy(bannerDismissed = true)
     }
 
-    fun resetToAulumuDefault() {
+    /** Puts the first layout back. To-dos, memories, AI settings, saved layouts and the look stay; it can be undone. */
+    fun resetLayout() {
         viewModelScope.launch {
             val fresh = launcherRepo.createInitialAulumuState(_installedApps.value, appsRepo, mediaControlHelper, weatherRepo)
-            _state.value = fresh
-            launcherRepo.saveState(fresh)
-            _activeTabId.value = fresh.tabs.first().id
+            stopVoiceConversation("layout_reset")
+            pushUndoSnapshot(contentToo = true, tabsToo = true)
+            updateState { it.withLayoutOf(fresh) }
+            _activeTabId.value = _state.value.tabs.on(shownFold).first().id
             refreshAllRandomGalleryBlocks()
             refreshAllWeatherBlocks()
-            showToast("BAUMAN 기본 레이아웃을 적용했습니다")
+            showToast("처음 배치로 되돌렸습니다")
         }
     }
 
@@ -1344,7 +1350,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (appsIdx >= 0) updated.add(appsIdx, newTab) else updated.add(newTab)
             st.copy(tabs = updated)
         }
-        _activeTabId.value = id
+        if (foldMode == shownFold) _activeTabId.value = id
         addBlock(foldMode, id, BlockType.CUSTOM_TITLE)
         showToast("${foldMode.screenName} 화면에 새 탭을 추가했습니다")
     }
@@ -1389,7 +1395,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             st.withTabOn(tabId, toFold).copy(blocks = kept + cloned)
         }
-        showToast("현재 탭을 ${toFold.screenName} 화면으로 복사했습니다")
+        showToast("${toFold.screenName} 화면으로 복사했습니다")
     }
 
     fun addTodo(title: String, note: String = "", listId: String = "default") {
@@ -1762,11 +1768,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showToast("로컬 모델 파일을 삭제했습니다")
     }
 
-    fun clearVoiceConversationMemory() {
-        voiceSessionController.clearAllConversationMemory()
-        showToast("저장된 대화 기억을 모두 삭제했습니다")
-    }
-
     fun previewVoice(provider: com.personal.foldbento.voice.VoiceProvider, voice: String) {
         if (voiceSessionController.uiState.value.sessionState.isActive) {
             showToast("대화를 끝낸 뒤 들어볼 수 있어요")
@@ -1816,6 +1817,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun deleteVoiceMemoryEntry(id: String) {
         voiceSessionController.deleteMemoryEntry(id)
         showToast("선택한 기억을 삭제했습니다")
+    }
+
+    fun deleteVoiceMemories(ids: Collection<String>) {
+        val deleted = voiceSessionController.deleteMemoryEntries(ids)
+        showToast("기억 ${deleted}개를 지웠습니다")
+    }
+
+    /** Name, tone, note or voice of one character, on every widget that has it. */
+    fun updateAvatarProfile(character: AvatarCharacter, transform: (AvatarProfile) -> AvatarProfile) {
+        updateState { st ->
+            val now = st.blocks.avatarProfile(character) ?: return@updateState st
+            st.copy(blocks = st.blocks.withAvatarProfile(character, transform(now)))
+        }
     }
 
     fun dismissPostChatAction() {
@@ -1911,7 +1925,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showToast("저장된 프리셋이 없습니다. 먼저 저장해 주세요.")
             return
         }
-        pushUndoSnapshot(contentToo = true)
+        pushUndoSnapshot(contentToo = true, tabsToo = true)
         updateState { cur ->
             cur.copy(
                 blocks = slot.blocks,

@@ -1845,7 +1845,7 @@ internal fun DeviceChargeBlockCard(
                         maxLines = 1
                     )
                     Text(
-                        text = if (isCharging) "FAST PWR" else "NOMINAL",
+                        text = if (isCharging) "FAST PWR" else if (batteryPct <= LOW_BATTERY_PCT) "LOW PWR" else "NOMINAL",
                         color = words.copy(alpha = 0.78f),
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
@@ -1952,7 +1952,7 @@ internal fun DeviceRadialGaugeCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (isCharging) "Charging..." else "Power OK",
+                text = if (isCharging) "Charging..." else if (batteryPct <= LOW_BATTERY_PCT) "Charge soon" else "Power OK",
                 color = colors.darkCardFg.copy(alpha = 0.65f),
                 fontSize = 12.sp
             )

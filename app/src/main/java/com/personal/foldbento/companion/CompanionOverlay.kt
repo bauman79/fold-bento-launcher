@@ -1542,7 +1542,7 @@ private fun DrawScope.drawCatDebugOverlay(
 }
 
 /**
- * Live Preview Thumbnail for SettingsBottomSheet (renders real photographic robot & cat PNGs via shared LRU atlas).
+ * Live Preview Thumbnail for the settings (renders real photographic robot & cat PNGs via shared LRU atlas).
  */
 @Composable
 fun CompanionPreviewThumbnail(

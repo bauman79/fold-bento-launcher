@@ -36,6 +36,19 @@ private data class ConversationMemoryFile(
     val entries: List<ConversationMemoryEntry> = emptyList()
 )
 
+/** How the memory list in the settings is divided. Every memory is in [ALL] and in exactly one of the others. */
+enum class MemoryFilter(val who: AvatarCharacter?) {
+    ALL(null), MORI(AvatarCharacter.MORI), DOYUN(AvatarCharacter.DOYUN),
+    /** Known to both: what was asked to be remembered, and talk that belongs to neither of them. */
+    SHARED(null);
+
+    fun accepts(entry: ConversationMemoryEntry): Boolean = when (this) {
+        ALL -> true
+        SHARED -> entry.fact || entry.who == null
+        else -> !entry.fact && entry.who == who
+    }
+}
+
 data class ForgetResult(val deleted: Int, val matched: Int)
 
 interface ConversationMemoryRepository {
@@ -50,6 +63,8 @@ interface ConversationMemoryRepository {
     fun forget(query: String, maxDelete: Int = 3, who: AvatarCharacter? = null): ForgetResult
     fun togglePin(id: String): Boolean
     fun deleteById(id: String): Boolean
+    /** Returns how many were deleted. */
+    fun deleteAll(ids: Collection<String>): Int
     fun clearRecent(count: Int = 1, who: AvatarCharacter? = null): Int
     fun clearAll(): Int
     /** Adds memories from a backup; what is already known stays as it is. Returns how many were new. */
@@ -164,12 +179,14 @@ abstract class BaseConversationMemoryStore(
         true
     }
 
-    override fun deleteById(id: String): Boolean = synchronized(lock) {
+    override fun deleteById(id: String): Boolean = deleteAll(listOf(id)) > 0
+
+    override fun deleteAll(ids: Collection<String>): Int = synchronized(lock) {
+        val gone = ids.toSet()
         val raw = readRawEntries()
-        val next = raw.filterNot { it.id == id }
-        if (next.size == raw.size) return false
-        writeRawEntries(next)
-        true
+        val next = raw.filterNot { it.id in gone }
+        if (next.size != raw.size) writeRawEntries(next)
+        raw.size - next.size
     }
 
     /** Removes the last [count] turns together with facts saved during them. */

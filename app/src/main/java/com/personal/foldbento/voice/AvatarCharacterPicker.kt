@@ -63,18 +63,18 @@ fun AvatarCharacterPicker(selected: AvatarCharacter, onSelect: (AvatarCharacter)
             val head by produceState<Bitmap?>(null, character) { value = withContext(Dispatchers.IO) { loadHead(assets, character) } }
             val shape = RoundedCornerShape(16.dp)
             Column(
-                Modifier.weight(1f).clip(shape).background(if (on) colors.darkCard else colors.surface)
-                    .border(if (on) 2.dp else 1.dp, if (on) colors.accent else colors.border, shape)
+                Modifier.weight(1f).clip(shape).background(colors.surface)
+                    .border(if (on) 2.dp else 1.dp, if (on) colors.ink else colors.border, shape)
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(character) }
                     .padding(horizontal = 8.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val fg = if (on) colors.darkCardFg else colors.ink
+                val fg = colors.ink
                 Box(Modifier.padding(bottom = 4.dp).size(84.dp).clip(CircleShape).background(colors.surfaceAlt)) {
                     head?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium) }
                 }
                 Text(character.defaultName, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(character.summaryKr, color = fg.copy(alpha = .78f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                Text(character.summaryKr, color = fg.copy(alpha = .78f), fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
             }
         }
     }

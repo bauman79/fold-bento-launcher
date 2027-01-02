@@ -51,7 +51,10 @@ internal fun SimpleModeHost(
     camera: MoriCameraUi,
     updateUi: AppUpdateUiState,
     homeActive: Boolean,
+    settingsOpen: Boolean,
     homePresses: Int,
+    /** Goes up when the style picker is asked for from the settings. */
+    pickerAsks: Int,
     onRequestCalendarPermission: () -> Unit,
     onPullDown: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
@@ -95,6 +98,8 @@ internal fun SimpleModeHost(
     }
     val pressesAtOpen = remember { homePresses }
     LaunchedEffect(homePresses) { if (homePresses != pressesAtOpen && page != SimplePage.HOME) go(SimplePage.HOME) }
+    val asksAtOpen = remember { pickerAsks }
+    LaunchedEffect(pickerAsks) { if (pickerAsks != asksAtOpen) go(SimplePage.PICKER) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (page != SimplePage.HOME) go(SimplePage.HOME) }
 
     fun launch(app: InstalledApp) {
@@ -142,6 +147,7 @@ internal fun SimpleModeHost(
     SimpleModeScreen(
         settings = settings,
         page = page,
+        covered = settingsOpen,
         onPage = ::go,
         foldMode = foldMode,
         ui = ui,

@@ -170,11 +170,13 @@ internal fun SimpleModeScreen(
     onChoose: (SimpleModeSettings) -> Unit,
     onLeave: () -> Unit,
     onPullDown: () -> Unit,
+    /** The settings lie on top and choose the colour of the status bar icons. */
+    covered: Boolean = false,
     talk: @Composable (SimplePalette) -> Unit
 ) {
     val palette = simplePalette(settings.style, settings.alt)
     val bars = LocalSystemBarIcons.current
-    val wanted = when (page) {
+    val wanted = if (covered) null else when (page) {
         SimplePage.HOME -> palette.icons
         SimplePage.PICKER -> SystemBarIcons(darkStatus = false, darkNavigation = false)
         else -> isLight(palette.bg).let { SystemBarIcons(it, it) }

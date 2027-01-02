@@ -444,24 +444,28 @@ fun FoldBentoTheme(
 
     val m3Scheme = if (useDark) {
         darkColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.accentFg,
+            primary = colors.solid,
+            onPrimary = colors.onSolid,
             background = colors.bg,
             onBackground = colors.ink,
             surface = colors.surface,
             onSurface = colors.ink,
             surfaceVariant = colors.surfaceAlt,
+            secondaryContainer = colors.surfaceAlt,
+            surfaceContainerHighest = colors.surfaceAlt,
             onSurfaceVariant = colors.muted
         )
     } else {
         lightColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.accentFg,
+            primary = colors.solid,
+            onPrimary = colors.onSolid,
             background = colors.bg,
             onBackground = colors.ink,
             surface = colors.surface,
             onSurface = colors.ink,
             surfaceVariant = colors.surfaceAlt,
+            secondaryContainer = colors.surfaceAlt,
+            surfaceContainerHighest = colors.surfaceAlt,
             onSurfaceVariant = colors.muted
         )
     }

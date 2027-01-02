@@ -139,6 +139,12 @@ class VoiceSessionController(
         refreshMemoryCount()
     }
 
+    fun deleteMemoryEntries(ids: Collection<String>): Int {
+        val deleted = memoryStore?.deleteAll(ids) ?: 0
+        refreshMemoryCount()
+        return deleted
+    }
+
     fun clearAllConversationMemory(): Int {
         val cleared = memoryStore?.clearAll() ?: 0
         refreshMemoryCount()

@@ -63,14 +63,14 @@ fun VoicePicker(
     @Composable
     fun Chip(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Box(
         modifier.heightIn(min = 42.dp).clip(RoundedCornerShape(11.dp))
-            .background(if (on) colors.darkCard else colors.surfaceAlt)
-            .border(1.dp, if (on) colors.accent else colors.border, RoundedCornerShape(11.dp))
+            .background(if (on) colors.solid else colors.surfaceAlt)
+            .border(1.dp, if (on) colors.solid else colors.border, RoundedCornerShape(11.dp))
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
-    ) { Text(text, color = if (on) colors.darkCardFg else colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) { Text(text, color = if (on) colors.onSolid else colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("누르면 바로 들려요. 마음에 들면 밑에 뜨는 버튼으로 적용하세요.", color = colors.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Text("누르면 바로 들려요. 마음에 들면 밑에 뜨는 버튼으로 적용하세요.", color = colors.muted, fontSize = 13.sp, lineHeight = 17.sp)
         if (grouped) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("여자 목소리 ${voices.count { it.female == true }}", female, Modifier.weight(1f)) { female = true }
             Chip("남자 목소리 ${voices.count { it.female == false }}", !female, Modifier.weight(1f)) { female = false }
@@ -81,11 +81,11 @@ fun VoicePicker(
                     val on = picked == voice.id
                     val mine = preview.voice == voice.id
                     val busy = mine && (preview.loading || preview.playing)
-                    val fg = if (on) colors.darkCardFg else colors.ink
+                    val fg = if (on) colors.onSolid else colors.ink
                     Row(
                         Modifier.weight(1f).heightIn(min = 54.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (on) colors.darkCard else colors.surfaceAlt)
-                            .border(1.dp, if (on) colors.accent else colors.border, RoundedCornerShape(12.dp))
+                            .background(if (on) colors.solid else colors.surfaceAlt)
+                            .border(1.dp, if (on) colors.solid else colors.border, RoundedCornerShape(12.dp))
                             .clickable(onClickLabel = if (busy) "멈추기" else "들어보기", role = Role.Button) {
                                 picked = voice.id
                                 if (busy) onStop() else onPreview(voice.id)
@@ -95,9 +95,9 @@ fun VoicePicker(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(voice.id, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(voice.id, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val hint = if (inUse == voice.id) "사용 중" else voice.hintKr
-                            if (hint.isNotBlank()) Text(hint, color = fg.copy(alpha = .78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (hint.isNotBlank()) Text(hint, color = fg.copy(alpha = .78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (mine && preview.loading) CircularProgressIndicator(Modifier.size(18.dp), color = fg, strokeWidth = 2.dp)
                         else Icon(if (busy) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null, tint = fg, modifier = Modifier.size(22.dp))
@@ -105,12 +105,12 @@ fun VoicePicker(
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
-            if (preview.message.isNotBlank() && pair.any { it.id == preview.voice }) Text(preview.message, color = colors.accent, fontSize = 12.5.sp, lineHeight = 17.sp)
+            if (preview.message.isNotBlank() && pair.any { it.id == preview.voice }) Text(preview.message, color = colors.ink, fontSize = 13.sp, lineHeight = 17.sp)
             if (picked != inUse && pair.any { it.id == picked }) Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.accent)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(colors.solid)
                     .clickable(role = Role.Button) { onApply(picked) }.padding(12.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("$picked 목소리로 적용", color = colors.accentFg, fontSize = 14.5.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("$picked 목소리로 적용", color = colors.onSolid, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
         }
         if (inheritedVoice != null && selected.isNotBlank()) Chip("$inheritedLabel 목소리로 되돌리기 ($inheritedVoice)", false, Modifier.fillMaxWidth()) { onApply("") }
     }

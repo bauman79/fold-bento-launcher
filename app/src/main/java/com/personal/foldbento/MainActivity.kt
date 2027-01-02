@@ -136,7 +136,9 @@ import com.personal.foldbento.ui.BentoBlockContainer
 import com.personal.foldbento.ui.BlockEditorBottomSheet
 import com.personal.foldbento.ui.FolderPopupDialog
 import com.personal.foldbento.ui.LauncherViewModel
-import com.personal.foldbento.ui.SettingsBottomSheet
+import com.personal.foldbento.settings.SettingsHost
+import com.personal.foldbento.settings.SettingsPage
+import com.personal.foldbento.settings.SettingsScreen
 import com.personal.foldbento.ui.WidgetDragState
 import com.personal.foldbento.ui.WidgetPickerDialog
 import com.personal.foldbento.ui.dropLine
@@ -797,8 +799,14 @@ private fun LauncherRootScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var showBackupSave by remember { mutableStateOf(false) }
     val lockedFile by viewModel.lockedFile.collectAsState()
-    var showSettingsSheet by remember { mutableStateOf(false) }
-    var showVoiceSettingsSheet by remember { mutableStateOf(false) }
+    var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+    fun openAiSettings() {
+        viewModel.clearVoiceVerifyFeedback()
+        settingsPage = SettingsPage.AI
+    }
+    val pressesAtStart = remember { homePresses }
+    LaunchedEffect(homePresses) { if (homePresses != pressesAtStart) settingsPage = null }
+    var simplePickerAsks by remember { mutableStateOf(0) }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var openedFolderId by remember { mutableStateOf<String?>(null) }
     var editingBlockId by remember { mutableStateOf<String?>(null) }
@@ -870,11 +878,13 @@ private fun LauncherRootScreen(
             isMicCapturing = isAudioRecordCapturing,
             camera = moriCamera,
             updateUi = updateUi,
-            homeActive = isHomeResumed && !showSettingsSheet && !showVoiceSettingsSheet,
+            homeActive = isHomeResumed && settingsPage == null,
+            settingsOpen = settingsPage != null,
             homePresses = homePresses,
+            pickerAsks = simplePickerAsks,
             onRequestCalendarPermission = onRequestCalendarPermission,
             onPullDown = { expandNotificationShade(context) },
-            onOpenVoiceSettings = { showVoiceSettingsSheet = true },
+            onOpenVoiceSettings = { openAiSettings() },
             onPickerClosed = { pickingSimple = false }
         )
     } else {
@@ -1224,8 +1234,7 @@ private fun LauncherRootScreen(
                                         onRefreshWeather = { city -> viewModel.refreshWeatherForCity(city) },
                                         moriHomeActive = isHomeResumed &&
                                             !showAddSheet &&
-                                            !showSettingsSheet &&
-                                            !showVoiceSettingsSheet &&
+                                            settingsPage == null &&
                                             !showWidgetPicker &&
                                             openedFolderId == null &&
                                             editingBlockId == null &&
@@ -1241,7 +1250,7 @@ private fun LauncherRootScreen(
                                         onToggleMoriVoice = {
                                             viewModel.toggleMoriVoiceConversation(blockId = blk.id, switchCharacter = true) { msg ->
                                                 viewModel.showToast(msg)
-                                                showVoiceSettingsSheet = true
+                                                openAiSettings()
                                             }
                                         },
                                         onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") },
@@ -1340,7 +1349,7 @@ private fun LauncherRootScreen(
                                                 onDoubleTap = {
                                                     viewModel.toggleMoriVoiceConversation(tabBlocks.first { it.type == BlockType.MORI_VOICE_CARD }.id) { msg ->
                                                         viewModel.showToast(msg)
-                                                        showVoiceSettingsSheet = true
+                                                        openAiSettings()
                                                     }
                                                 }
                                             )
@@ -1387,7 +1396,7 @@ private fun LauncherRootScreen(
                                                 onDoubleTap = {
                                                     viewModel.toggleMoriVoiceConversation(tabBlocks.first { it.type == BlockType.MORI_VOICE_CARD }.id) { msg ->
                                                         viewModel.showToast(msg)
-                                                        showVoiceSettingsSheet = true
+                                                        openAiSettings()
                                                     }
                                                 }
                                             )
@@ -1505,7 +1514,7 @@ private fun LauncherRootScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .clickable { showSettingsSheet = true },
+                                    .clickable { settingsPage = SettingsPage.LIST },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1705,7 +1714,7 @@ private fun LauncherRootScreen(
                                         shape = CircleShape
                                     )
                                     .clickable {
-                                        if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                        if (activeTab.isAppsDrawer) settingsPage = SettingsPage.LIST
                                         else if (editMode) viewModel.toggleEditMode(false)
                                         else showAddSheet = true
                                     },
@@ -1879,7 +1888,7 @@ private fun LauncherRootScreen(
                                         .clip(dockShape)
                                         .background(fabBg)
                                         .clickable {
-                                            if (activeTab.isAppsDrawer) showSettingsSheet = true
+                                            if (activeTab.isAppsDrawer) settingsPage = SettingsPage.LIST
                                             else if (editMode) viewModel.toggleEditMode(false)
                                             else showAddSheet = true
                                         },
@@ -2111,7 +2120,7 @@ private fun LauncherRootScreen(
             tabTitle = activeTab.title,
             editMode = editMode,
             onToggleEditMode = { viewModel.toggleEditMode() },
-            onOpenSettings = { showSettingsSheet = true },
+            onOpenSettings = { settingsPage = SettingsPage.LIST },
             onAddMatrixMonthCalendar = { mirror ->
                 viewModel.addBlock(
                     foldMode = foldMode,
@@ -2195,105 +2204,6 @@ private fun LauncherRootScreen(
         } else editingBlockId = null
     }
 
-    if (showSettingsSheet) {
-        val voiceSummary = remember(state.voiceSettings, voiceProviderStatuses, voiceKeyVersion) {
-            if (!state.voiceSettings.enabled) {
-                "꺼짐 (기본값 · 선택 기능)"
-            } else {
-                val p = state.voiceSettings.provider
-                val st = voiceProviderStatuses[p] ?: com.personal.foldbento.voice.VoiceConnectionStatus.UNREGISTERED
-                val cal = if (state.voiceSettings.scheduleReadEnabled) " · 일정 읽기 ON" else ""
-                "${p.displayName} (${st.labelKr})$cal"
-            }
-        }
-        SettingsBottomSheet(
-            styleMode = state.styleMode,
-            matrixBackground = state.matrixBackground,
-            themePreset = state.themePreset,
-            darkModeOption = state.darkMode,
-            cardSurfaceStyle = state.cardSurfaceStyle,
-            cardSpacingMode = state.cardSpacingMode,
-            wallpaperPath = state.wallpaperPath,
-            wallpaperBlurDp = state.wallpaperBlurDp,
-            wallpaperDimAlpha = state.wallpaperDimAlpha,
-            companionEnabled = state.companionEnabled,
-            companionInteractive = state.companionInteractive,
-            companionCharacter = state.companionCharacter,
-            companionCharacters = state.activeCompanionCharacters(),
-            companionOutfit = state.companionOutfit,
-            companionHeightDp = state.companionHeightDp,
-            companionCatHeightDp = state.companionCatHeightDp,
-            companionCustomName = state.companionCustomName,
-            companionActivityLevel = state.companionActivityLevel,
-            companionReducedMotion = state.companionReducedMotion,
-            companionDebugOverlay = state.companionDebugOverlay,
-            hiddenAppCount = state.hiddenPackages.size,
-            globalAppBoxStyle = state.globalAppBoxStyle,
-            foldMode = foldMode,
-            activeTabId = activeTab.id,
-            tabs = tabs,
-            onSelectStyleMode = { viewModel.setStyleMode(it) },
-            onSelectMatrixBg = { viewModel.setMatrixBackground(it) },
-            onSelectTheme = { viewModel.setThemePreset(it) },
-            onSelectDarkMode = { viewModel.setDarkMode(it) },
-            onSelectCardSurfaceStyle = { viewModel.setCardSurfaceStyle(it) },
-            onSelectCardSpacingMode = { viewModel.setCardSpacingMode(it) },
-            onPickWallpaper = onPickWallpaper,
-            onClearWallpaper = { viewModel.clearWallpaper() },
-            onSelectWallpaperBlur = { viewModel.setWallpaperBlur(it) },
-            onSelectWallpaperDim = { viewModel.setWallpaperDim(it) },
-            onToggleCompanionEnabled = { viewModel.setCompanionEnabled(it) },
-            onToggleCompanionInteractive = { viewModel.setCompanionInteractive(it) },
-            onSelectCompanionCharacter = { viewModel.toggleCompanionCharacter(it) },
-            onToggleAllCompanionCharacters = { viewModel.toggleAllCompanionCharacters() },
-            onSelectCompanionOutfit = { viewModel.setCompanionOutfit(it) },
-            onSelectCompanionHeightDp = { viewModel.setCompanionHeightDp(it) },
-            onSelectCompanionCatHeightDp = { viewModel.setCompanionCatHeightDp(it) },
-            onUpdateCompanionCustomName = { viewModel.setCompanionCustomName(it) },
-            onSelectCompanionActivityLevel = { viewModel.setCompanionActivityLevel(it) },
-            onToggleCompanionReducedMotion = { viewModel.setCompanionReducedMotion(it) },
-            onToggleCompanionDebugOverlay = { viewModel.setCompanionDebugOverlay(it) },
-            onPlayCompanionDemo = { demoTriggerTick++ },
-            voiceAiEnabled = state.voiceSettings.enabled,
-            voiceAiStatusLabel = voiceSummary,
-            onOpenVoiceSettings = {
-                viewModel.clearVoiceVerifyFeedback()
-                showVoiceSettingsSheet = true
-            },
-            onUnhideAllApps = { viewModel.unhideAllApps() },
-            onSelectGlobalAppBoxStyle = { viewModel.setGlobalAppBoxStyle(it) },
-            onAddTab = { title, icon -> viewModel.addCustomTab(title, icon, foldMode) },
-            onDeleteTab = { viewModel.deleteTab(it, foldMode) },
-            onCopyLayoutToOtherFold = { viewModel.copyTabLayoutToOtherFold(foldMode, activeTab.id) },
-            onResetAulumuDefault = { viewModel.resetToAulumuDefault() },
-            onExportBackup = { showBackupSave = true },
-            onImportBackup = onImportBackup,
-            onOpenHomeSettings = onOpenHomeSettings,
-            onOpenSimpleMode = {
-                showSettingsSheet = false
-                viewModel.toggleEditMode(false)
-                pickingSimple = true
-            },
-            dockSwipeMode = state.dockSwipeMode,
-            onToggleDockSwipeMode = { viewModel.setDockSwipeMode(it) },
-            appUpdateUi = updateUi,
-            onCheckAppUpdate = { viewModel.checkForAppUpdate(silent = false) },
-            onDownloadInstallUpdate = { viewModel.downloadAndInstallAppUpdate() },
-            monochromeAppIcons = state.monochromeAppIcons,
-            onToggleMonochromeAppIcons = { viewModel.setMonochromeAppIcons(it) },
-            layoutPresets = state.layoutPresets,
-            onSaveLayoutPreset = { slotId, defaultName -> viewModel.saveLayoutPreset(slotId, defaultName) },
-            onLoadLayoutPreset = { slotId -> viewModel.loadLayoutPreset(slotId) },
-            autoTimeRoutineEnabled = state.autoTimeRoutineEnabled,
-            autoMorningTabId = state.autoMorningTabId,
-            autoEveningTabId = state.autoEveningTabId,
-            onUpdateAutoTimeRoutine = { enabled, morningTab, eveningTab ->
-                viewModel.updateAutoTimeRoutine(enabled, morningTab, eveningTab)
-            },
-            onDismiss = { showSettingsSheet = false }
-        )
-    }
-
     if (showBackupSave) {
         com.personal.foldbento.ui.BackupSaveDialog(
             onSave = { showBackupSave = false; onExportBackup(it) },
@@ -2304,40 +2214,27 @@ private fun LauncherRootScreen(
         com.personal.foldbento.ui.BackupUnlockDialog(file.busy, file.wrong, viewModel::unlockBackup, viewModel::closeLockedBackup)
     }
 
-    if (showVoiceSettingsSheet) {
-        val localModelImportProgress by viewModel.localModelImportProgress.collectAsState()
-        com.personal.foldbento.voice.VoiceSettingsBottomSheet(
-            settings = state.voiceSettings,
-            companionEnabled = state.companionEnabled,
-            providerStatuses = voiceProviderStatuses,
-            hasKeyForProvider = { viewModel.hasVoiceKey(it) },
-            isKeyPersistedForProvider = { viewModel.isVoiceKeyPersisted(it) },
-            keyVersion = voiceKeyVersion,
-            hasMicPermission = hasMicPermission,
-            hasCalendarPermission = hasCalendarPermission,
-            visibleCalendars = visibleCalendars,
-            verifyFeedback = voiceVerifyFeedback,
-            memoryCount = voiceMemoryCount,
-            memoryEntries = voiceMemoryEntries,
-            localModelImportProgress = localModelImportProgress,
-            onUpdateSettings = { viewModel.updateVoiceSettings(it) },
-            onSaveApiKey = { provider, key -> viewModel.saveVoiceApiKey(provider, key) },
-            onDeleteApiKey = { provider -> viewModel.deleteVoiceApiKey(provider) },
-            onVerifyConnection = { provider, draft -> viewModel.verifyVoiceConnection(provider, draft) },
-            onPickLocalModelFile = onPickLocalModelFile,
-            onDeleteLocalModel = { viewModel.deleteLocalModel() },
-            onRequestMicPermission = onRequestMicPermission,
-            onRequestCalendarPermission = onRequestCalendarPermission,
-            onRefreshCalendars = { viewModel.refreshVisibleDeviceCalendars() },
-            onClearConversationMemory = { viewModel.clearVoiceConversationMemory() },
-            onToggleMemoryPin = { viewModel.toggleVoiceMemoryPin(it) },
-            onDeleteMemoryEntry = { viewModel.deleteVoiceMemoryEntry(it) },
-            onTestSpeaker = { viewModel.testVoiceSpeaker() },
-            voicePreview = voicePreview,
-            onPreviewVoice = viewModel::previewVoice,
-            onStopPreview = viewModel::stopVoicePreview,
-            onEnableCompanion = { viewModel.setCompanionEnabled(true) },
-            onDismiss = { showVoiceSettingsSheet = false }
+    SettingsScreen(
+        page = settingsPage,
+        onPage = { settingsPage = it },
+        state = state,
+        viewModel = viewModel,
+        foldMode = foldMode,
+        activeTabId = activeTab.id,
+        host = SettingsHost(
+            pickWallpaper = onPickWallpaper,
+            pickLocalModel = onPickLocalModelFile,
+            requestMic = onRequestMicPermission,
+            requestCalendar = onRequestCalendarPermission,
+            saveBackup = { showBackupSave = true },
+            loadBackup = onImportBackup,
+            openHomeSettings = onOpenHomeSettings,
+            openSimpleMode = {
+                settingsPage = null
+                viewModel.toggleEditMode(false)
+                if (simple.enabled) simplePickerAsks++ else pickingSimple = true
+            },
+            playPetDemo = { demoTriggerTick++ }
         )
-    }
+    )
 }

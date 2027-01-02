@@ -1,6 +1,8 @@
 package com.personal.foldbento.model
 
 import android.graphics.drawable.Drawable
+import com.personal.foldbento.voice.avatarProfile
+import com.personal.foldbento.voice.withAvatarProfile
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -266,6 +268,14 @@ fun LauncherState.withoutTab(tabId: String, foldMode: FoldMode): LauncherState =
 /** Puts a tab on [foldMode] as well, for widgets that are copied there. */
 fun LauncherState.withTabOn(tabId: String, foldMode: FoldMode): LauncherState =
     copy(tabs = tabs.map { if (it.id == tabId && !it.isOn(foldMode)) it.copy(onlyOn = null) else it })
+
+/** Tabs and widgets of [fresh], with everything else the user set or wrote kept as it is. */
+fun LauncherState.withLayoutOf(fresh: LauncherState): LauncherState = copy(
+    tabs = fresh.tabs,
+    blocks = com.personal.foldbento.voice.AvatarCharacter.entries.fold(fresh.blocks) { all, who ->
+        blocks.avatarProfile(who)?.let { all.withAvatarProfile(who, it) } ?: all
+    }
+)
 
 @Serializable
 data class DashboardBlock(

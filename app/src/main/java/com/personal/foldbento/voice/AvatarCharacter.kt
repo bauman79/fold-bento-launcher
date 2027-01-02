@@ -94,6 +94,23 @@ fun List<DashboardBlock>.withAvatarUpdate(updated: DashboardBlock): List<Dashboa
     }
 }
 
+/** What is set for [character], also when only another talk widget remembers it. Null without any talk widget. */
+fun List<DashboardBlock>.avatarProfile(character: AvatarCharacter): AvatarProfile? {
+    val cards = filter { it.type == BlockType.MORI_VOICE_CARD }
+    if (cards.isEmpty()) return null
+    return cards.firstOrNull { it.moriCharacter == character }?.profile
+        ?: cards.firstNotNullOfOrNull { it.moriProfiles[character] } ?: AvatarProfile(character.defaultName)
+}
+
+/** Sets [profile] for [character] on every widget that shows or remembers it. */
+fun List<DashboardBlock>.withAvatarProfile(character: AvatarCharacter, profile: AvatarProfile): List<DashboardBlock> = map { b ->
+    when {
+        b.type != BlockType.MORI_VOICE_CARD -> b
+        b.moriCharacter == character -> b.withProfile(profile)
+        else -> b.copy(moriProfiles = b.moriProfiles + (character to profile))
+    }
+}
+
 /** A second talk widget on the same screen starts as the character that is not there yet. */
 fun List<DashboardBlock>.characterForNewWidget(foldMode: FoldMode): AvatarCharacter {
     val cards = filter { it.type == BlockType.MORI_VOICE_CARD }
