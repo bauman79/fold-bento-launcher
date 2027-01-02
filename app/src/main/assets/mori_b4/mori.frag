@@ -368,6 +368,24 @@ vec2 way(int i,vec2 q){return textureLod(path,tile(i,q),0.).rg;}
 vec3 photo(int i,vec2 q){return textureLod(mood,tile(i,q),0.).rgb*255.;}
 float eyeWindow(float x,float y,float X,float Y){return (1.-s(44.,64.,abs(x-X)))*(1.-s(24.,42.,abs(y-Y)));}
 
+#ifndef DOYUN
+// Four photographs of the head itself: turned left, turned right, reading, tilted. Same idea as above, but hair and neck
+// travel too. turn.x is -1 left .. 1 right, turn.y is 0..1 down, turn.z is 0..1 tilted.
+uniform sampler2D turns,turnWay;
+uniform vec3 turn;
+// An open hand in front of everything: hand.x is how far it is raised, hand.y how far it leans, in radians.
+uniform sampler2D palm;
+uniform vec2 hand;
+vec4 palmAt(vec2 q){
+ // It turns about the elbow, just below the picture, and never shows where the photograph ends.
+ vec2 c=vec2(886.,1240.),d=q-c-vec2(70.,760.)*(1.-hand.x);
+ float a=cos(hand.y),b=sin(hand.y);d=vec2(a*d.x+b*d.y,-b*d.x+a*d.y)/1.2; // nearer than the face, so larger
+ vec2 u=(d+vec2(215.,550.))/vec2(300.,550.);
+ return u.x<0.||u.x>1.||u.y<0.||u.y>1.?vec4(0.):textureLod(palm,u,0.);
+}
+vec2 cell(int i,vec2 q){return (clamp((q-vec2(40.,0.))/950.,.0045,.9955)+vec2(float(i%2),float(i/2)))*.5;}
+vec2 headWay(int i,vec2 q){return textureLod(turnWay,cell(i,q),0.).rg;}
+#endif /* ! DOYUN */
 void main(){
  vec2 h=view.xy+vec2(gl_FragCoord.x,view.z*4./3.-gl_FragCoord.y)*936./view.z;
 #ifdef DOYUN
@@ -378,7 +396,23 @@ void main(){
  float laugh=p.cheek>1.5&&p.cheek<3.5?min1(p.cheek-2.):0.,worry=p.cheek>3.5?min1(p.cheek-4.):0.;
  float calm=(1.-laugh)*(1.-worry),soft=min1(p.smile*1.55+(p.cheek<1.5?p.cheek*.2:0.))*calm;
  p.smile=0.;p.cheek=0.;p.raise*=calm;p.browDelta*=calm;p.wide*=calm;p.gazeX*=1.-laugh;p.gazeY*=1.-laugh;
+#ifndef DOYUN
+ float away=max(abs(turn.x),max(turn.y,turn.z));
+ vec2 there=vec2(0.);
+ int side=turn.z>=away?3:turn.y>=away?2:turn.x<0.?0:1;
+ // The photograph turns the head, so the drawn turn only adds a little.
+ p.yaw*=1.-.75*away;p.pitch*=1.-.5*turn.y;p.tilt*=1.-.8*turn.z;
+#endif /* ! DOYUN */
  Point f=mapHead(h.x,h.y,p);
+#ifndef DOYUN
+ if(away>.002){
+  vec2 to=vec2(f.x,f.y),from=to;
+  // Half steps settle even where hair leaves the bare wall behind.
+  for(int i=0;i<9;i++)from+=.6*(to-away*headWay(side,from)-from);
+  f.x=from.x;f.y=from.y;there=to;
+ }
+ vec2 still0=vec2(f.x,f.y);
+#endif /* ! DOYUN */
  vec2 q=toC(vec2(f.x,f.y)),z=q;
 #ifndef DOYUN
  float any=soft+laugh+worry,ring=length((q-vec2(535.,500.))/vec2(232.,275.));
@@ -424,5 +458,26 @@ void main(){
   if(a2>0.)mixd+=a2*f.light*photo(2,z+way(2,z));
   col=mixd;
  }
+#ifndef DOYUN
+ if(away>.002){
+  vec2 n=still0;
+  float edge=s(3.,13.,n.y)*s(40.,85.,n.x)*(1.-s(945.,989.,n.x))*(1.-s(800.,925.,n.y));
+  float lid=p.blink>1.5?min1(p.blink-2.):p.blink,R=eyeWindow(n.x,n.y,627.,422.),L=eyeWindow(n.x,n.y,428.,428.);
+  // To the side her own eyes keep looking and blinking. Reading, the lowered lids come from the photograph.
+  float eyes=max(R,L)*(side==2?s(0.,.35,lid):1.);
+  float talk=s(.25,2.2,p.gap+2.*p.purse)*(1.-s(.72,1.15,length((n-vec2(534.,632.))/vec2(104.,66.))));
+  float mood1=min1(any)*(1.-s(.78,1.,length((n-vec2(535.,500.))/vec2(232.,275.))));
+  float a=s(0.,1.,away)*edge*(1.-eyes)*(1.-talk)*(1.-mood1);
+  col=mx(col,f.light*textureLod(turns,cell(side,there+(1.-away)*headWay(side,n)),0.).rgb*255.,a);
+ }
+#endif /* ! DOYUN */
+#ifndef DOYUN
+ if(hand.x>.002){
+  vec2 q=vec2(h.x,h.y);
+  col*=1.-.20*palmAt(q+vec2(12.,-16.)).a;
+  vec4 o=palmAt(q);
+  col=mx(col,o.rgb*255.,o.a);
+ }
+#endif /* ! DOYUN */
  frag=vec4(col*(1./255.),1.);
 }

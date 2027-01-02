@@ -25,6 +25,8 @@ public final class MoriMotion {
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(track);
         for(float v:track)if(!(abs(v)<1024f))throw new IllegalArgumentException("B4 motion value");
     }
+    /** Beside the 26 channels, drawn from photographs: -1 left..1 right, 0..1 down, 0..1 tilted, hand raised 0..1, its lean. */
+    public float[] turned(){return actor==null?new float[5]:actor.turned;}
     private static float damp(float x,float target,float dt,double sec){
         return (float)(x+(target-x)*(1-exp(-dt/sec)));
     }

@@ -82,6 +82,21 @@ public final class AvatarChecks {
         check(back,"every gesture starts and ends at the base pose");
         check(range,"all channels stay in range at maximum richness");
 
+        MoriActor turner=new MoriActor(new Random(3));turner.setAutoGesture(false);turner.setIdlePlay(false);
+        MoriMotion head=new MoriMotion(d,turner);long now=1;float far=0,front=0,hands=0;
+        turner.express(MoriEmotion.NEUTRAL,MoriGesture.TILT_CURIOUS,1);
+        for(int k=0;k<40;k++){head.pose(now+=16000000L,IDLE,null,false,1);far=Math.max(far,head.turned()[2]);}
+        for(int k=0;k<25;k++)head.pose(now+=16000000L,SPEAKING,null,false,1);
+        for(int k=0;k<3;k++)front=Math.max(front,Math.abs(head.turned()[k]));
+        check(far>.6f&&front<.03f,"a turned head faces front within 0.4 s once she speaks");
+        for(int k=0;k<200;k++)head.pose(now+=16000000L,IDLE,null,false,1);
+        turner.express(MoriEmotion.HAPPY,MoriGesture.WAVE,1);
+        for(int k=0;k<200;k++){head.pose(now+=16000000L,IDLE,null,false,1);hands=Math.max(hands,head.turned()[3]);}
+        boolean away=head.turned()[3]==0&&head.turned()[4]==0;
+        turner.express(MoriEmotion.HAPPY,MoriGesture.WAVE,1);float again=0;
+        for(int k=0;k<200;k++){head.pose(now+=16000000L,IDLE,null,false,1);again=Math.max(again,head.turned()[3]);}
+        check(hands>.99f&&away&&again==0,"one greeting, one wave, and the hand leaves the picture");
+
         MoriActor merry=new MoriActor(new Random(3));merry.setAutoGesture(false);merry.setIdlePlay(false);merry.setRichness(1.4f);
         MoriMotion lively=new MoriMotion(d,merry);long at=1;merry.express(MoriEmotion.LAUGH,MoriGesture.GIGGLE,1);
         float lid=1,gap=0;float[] v1=null;for(int k=0;k<60;k++){v1=lively.pose(at+=16000000L,IDLE,null,false,1);gap=Math.max(gap,v1[16]);if(k>25)lid=Math.min(lid,v1[11]);}

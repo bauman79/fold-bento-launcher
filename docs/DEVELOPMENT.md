@@ -130,7 +130,7 @@ javac --release 8 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d "$OUT"
   app/src/main/java/dev/mori/b4/MoriGesture.java \
   checks/MotionChecks.java checks/AvatarChecks.java
 java -cp "$OUT" dev.mori.b4.MotionChecks app/src/main/assets/mori_b4/motion.f32 "$OUT/poses.json"
-java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 20
+java -cp "$OUT" dev.mori.b4.AvatarChecks app/src/main/assets/mori_b4/motion.f32   # PASS 25
 ```
 (이 VM에서는 `$ANDROID_HOME` 대신 `/opt/android-sdk` 경로 사용)
 

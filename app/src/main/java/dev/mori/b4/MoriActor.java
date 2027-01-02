@@ -48,6 +48,9 @@ public final class MoriActor {
     /** True while a short movement needs full frame rate. */
     boolean isMoving(){return gesture!=NONE||blinkTime>=0||changing||!cues.isEmpty();}
 
+    /** See {@link MoriMotion#turned()}. */
+    final float[] turned=new float[5];
+    private float free=1,waved=99;
     private float range(float a,float b){return a+(b-a)*random.nextFloat();}
     private float laugh,worry,sinceCue=99;
     /** A whole face is on its way in or out; at the idle frame rate that would look jerky. */
@@ -56,6 +59,8 @@ public final class MoriActor {
     private static float damp(float x,float to,float dt,double sec){return (float)(x+(to-x)*(1-exp(-dt/sec)));}
     private void play(MoriGesture m,float power){
         if(m==NONE||gesture!=NONE)return;
+        // "Hello" is answered by "hello": one wave is enough for both.
+        if(m==WAVE){if(waved<20){m=NOD;power*=.8f;}else waved=0;}
         gesture=m;gestureTime=0;gesturePower=power;
     }
     private void auto(MoriGesture m,float power){
@@ -71,7 +76,7 @@ public final class MoriActor {
             // An explicit request replaces an automatic one once it is nearly over; never cut mid-motion.
             if(c.gesture!=NONE&&!reduce)play(c.gesture,.6f+.4f*c.power);
         }
-        sinceCue+=dt;
+        sinceCue+=dt;waved+=dt;
         // Something funny was just said: laugh once the mouth is free.
         if(lastMode==MoriMotion.Mode.SPEAKING&&!speaking&&emotion==MoriEmotion.LAUGH&&sinceCue<12)emotionLeft=max(emotionLeft,1.8f);
         if(mode!=lastMode){voice=quiet=heard=heardQuiet=0;idleWait=range(20,60);lastMode=mode;}
@@ -93,6 +98,10 @@ public final class MoriActor {
             if(t>=1)gesture=NONE;
             else gesture.add(t,gesturePower*min(1.2f,.25f+.75f*richness),g);
         }
+        // A talking mouth is measured on the face that looks ahead, so the head comes back before she speaks.
+        free=damp(free,speaking||reduce?0:1,dt,speaking?.09:.30);
+        turned[0]=max(-1,min(1,g[SIDE]))*free;turned[1]=max(0,min(1,g[DOWN]))*free;turned[2]=max(0,min(1,g[LEAN]))*free;
+        turned[3]=max(0,min(1,g[HAND]));turned[4]=g[SWING];
         float mouth=speaking?.38f:1;
         p[0]+=g[YAW];p[1]+=g[PITCH]+face[MoriEmotion.PITCH];p[2]+=g[TILT]+face[MoriEmotion.TILT];
         p[3]+=g[X];p[4]+=g[Y];p[5]+=g[BODY];p[6]+=g[LIFT];p[7]+=g[BREATH];
@@ -182,7 +191,7 @@ public final class MoriActor {
                     if(idlePlay){
                         float r=random.nextFloat();
                         play(night?(r<.5f?YAWN:r<.75f?STRETCH:GLANCE_SMILE)
-                            :r<.34f?LOOK_AROUND:r<.44f?YAWN:r<.60f?STRETCH:GLANCE_SMILE,1);
+                            :r<.30f?LOOK_AROUND:r<.48f?LOOK_DOWN:r<.56f?YAWN:r<.68f?STRETCH:GLANCE_SMILE,1);
                     }
                 }
                 break;

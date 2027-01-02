@@ -278,7 +278,8 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
                 Mode status=mode;long ns=System.nanoTime();
                 if(ns>=nightCheck){nightCheck=ns+60000000000L;actor.setNight(nightNow());}
                 if(ns>=powerCheck){powerCheck=ns+5000000000L;calm=saving();}
-                gl.draw(motion.pose(ns,status,current.get(),reduced,strength));
+                float[] pose=motion.pose(ns,status,current.get(),reduced,strength);
+                gl.draw(pose,motion.turned());
                 if(!sent){
                     sent=true;post(()->{
                         if(running!=this||done.get())return;

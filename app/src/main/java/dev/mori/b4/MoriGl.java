@@ -23,8 +23,8 @@ final class MoriGl {
     private EGLContext context=EGL14.EGL_NO_CONTEXT;
     private Surface window;
     private boolean initialized, current;
-    private int program,controls,view;
-    private final int[] textures=new int[5];
+    private int program,controls,view,turn,hand;
+    private final int[] textures=new int[8];
     private final int[] size=new int[2];
     private final AssetManager files;
     private final String folder;
@@ -32,7 +32,7 @@ final class MoriGl {
     static final String SHARED="mori_b4";
     MoriGl(AssetManager files,String folder){this.files=files;this.folder=folder;}
     private static String art(String folder,String name){
-        return folder+"/"+name+(folder.equals(SHARED)&&!name.equals("mood")?".png":".webp");
+        return folder+"/"+name+(folder.equals(SHARED)&&!name.equals("mood")&&!name.equals("turns")&&!name.equals("hand")?".png":".webp");
     }
     private static void expect(boolean condition,String what){
         if(!condition)throw new IllegalStateException("Mori B4: "+what);
@@ -88,7 +88,7 @@ final class MoriGl {
         glDeleteShader(vertex);glDeleteShader(frag);glUseProgram(program);
         view=glGetUniformLocation(program,"view");controls=glGetUniformLocation(program,"state[0]");
         expect(view>=0&&controls>=0,"uniforms");
-        glGenTextures(5,textures,0);
+        glGenTextures(8,textures,0);
         String[] labels={"base","ex","srcLip","mood","path"},names={"neutral","face","lips","mood"};
         glPixelStorei(GL_UNPACK_ALIGNMENT,1);
         for(int i=0;i<4;i++){
@@ -109,8 +109,29 @@ final class MoriGl {
         bind(4);glTexImage2D(GL_TEXTURE_2D,0,GL_RG16F,384,160,0,GL_RG,GL_HALF_FLOAT,path);
         glUniform1i(glGetUniformLocation(program,labels[4]),4);
         expect(glGetError()==GL_NO_ERROR,"expression path upload");
+        if(folder.equals(SHARED))turns();
         glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
         return new MoriMotion(data(SHARED+"/motion.f32"),actor);
+    }
+    /** Photographs of her open hand, of the turned, lowered and tilted head, and how far each point travels to them. Only Mori has them. */
+    private void turns()throws IOException{
+        Bitmap image=decode(files,folder,"turns",1);
+        try{
+            expect(image.getWidth()==1900&&image.getHeight()==1900,"turn dimensions");
+            bind(5);GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
+        }finally{image.recycle();}
+        image=decode(files,folder,"hand",1);
+        try{
+            expect(image.getWidth()==300&&image.getHeight()==550,"hand dimensions");
+            bind(7);GLUtils.texImage2D(GL_TEXTURE_2D,0,image,0);
+        }finally{image.recycle();}
+        byte[] way=data(folder+"/turns.f16");expect(way.length==238*238*4,"turn path");
+        java.nio.ByteBuffer path=java.nio.ByteBuffer.allocateDirect(way.length).order(java.nio.ByteOrder.nativeOrder());
+        path.put(way).position(0);
+        bind(6);glTexImage2D(GL_TEXTURE_2D,0,GL_RG16F,238,238,0,GL_RG,GL_HALF_FLOAT,path);
+        glUniform1i(glGetUniformLocation(program,"turns"),5);glUniform1i(glGetUniformLocation(program,"turnWay"),6);glUniform1i(glGetUniformLocation(program,"palm"),7);
+        turn=glGetUniformLocation(program,"turn");hand=glGetUniformLocation(program,"hand");
+        expect(turn>=0&&hand>=0&&glGetError()==GL_NO_ERROR,"turn upload");
     }
     private void bind(int i){
         glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,textures[i]);
@@ -119,7 +140,7 @@ final class MoriGl {
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     }
-    void draw(float[] values){
+    void draw(float[] values,float[] turned){
         expect(EGL14.eglQuerySurface(display,surface,EGL14.EGL_WIDTH,size,0)
             && EGL14.eglQuerySurface(display,surface,EGL14.EGL_HEIGHT,size,1),"surface size");
         int w=size[0],h=size[1];if(w<=0||h<=0)return;
@@ -132,13 +153,14 @@ final class MoriGl {
         glViewport(x,y,vw,vh);
         glUniform3f(view,56f-x*936f/vw,-36f+y*936f/vw,vw);
         glUniform1fv(controls,26,values,0);
+        if(folder.equals(SHARED)){glUniform3f(turn,turned[0],turned[1],turned[2]);glUniform2f(hand,turned[3],turned[4]);}
         glDrawArrays(GL_TRIANGLES,0,3);
         expect(glGetError()==GL_NO_ERROR&&EGL14.eglSwapBuffers(display,surface),"draw/swap");
     }
     void release(){
         if(initialized){
             if(current){
-                glDeleteTextures(5,textures,0);if(program!=0)glDeleteProgram(program);
+                glDeleteTextures(8,textures,0);if(program!=0)glDeleteProgram(program);
                 EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
             }
             if(surface!=EGL14.EGL_NO_SURFACE)EGL14.eglDestroySurface(display,surface);

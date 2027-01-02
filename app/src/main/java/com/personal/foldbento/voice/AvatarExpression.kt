@@ -43,7 +43,8 @@ private val GESTURE_LABELS = linkedMapOf(
     "윙크" to MoriGesture.WINK,
     "큰눈" to MoriGesture.BIG_EYES,
     "한숨" to MoriGesture.SIGH,
-    "킥킥" to MoriGesture.GIGGLE
+    "킥킥" to MoriGesture.GIGGLE,
+    "손흔" to MoriGesture.WAVE
 )
 
 /** Removes `[표정:기쁨][동작:끄덕]` tags written by a local LLM, so they are never spoken or stored. */
@@ -90,7 +91,8 @@ object AvatarEmotionEstimator {
         rule(MoriEmotion.THINKING, MoriGesture.SHRUG, .6f, "글쎄", "잘모르", "모르겠"),
         rule(MoriEmotion.SLEEPY, MoriGesture.NONE, .7f, "졸려", "졸리", "하암"),
         rule(MoriEmotion.HAPPY, MoriGesture.DOUBLE_NOD, .8f, "축하", "신난", "신나", "최고", "멋지", "멋져"),
-        rule(MoriEmotion.HAPPY, MoriGesture.NOD, .6f, "반가", "고마", "감사", "다행", "좋아", "좋네", "좋은", "기뻐", "안녕")
+        rule(MoriEmotion.HAPPY, MoriGesture.WAVE, .6f, "안녕", "반가", "잘가", "잘자", "다녀와", "또봐", "또만나"),
+        rule(MoriEmotion.HAPPY, MoriGesture.NOD, .6f, "고마", "감사", "다행", "좋아", "좋네", "좋은", "기뻐")
     )
 
     private val USER_RULES = listOf(
@@ -98,7 +100,8 @@ object AvatarEmotionEstimator {
         rule(MoriEmotion.SHY, MoriGesture.TILT_CURIOUS, .7f, "예쁘", "예뻐", "이쁘", "이뻐", "귀여", "귀엽", "잘생"),
         rule(MoriEmotion.EMPATHY, MoriGesture.LEAN_IN, .8f, "힘들", "슬퍼", "슬프", "속상", "우울", "아파", "아프", "지쳤", "피곤", "짜증", "외로"),
         rule(MoriEmotion.SURPRISED, MoriGesture.BIG_EYES, .7f, "대박", "합격", "당첨", "깜짝", "헐"),
-        rule(MoriEmotion.HAPPY, MoriGesture.NOD, .7f, "고마워", "고맙", "최고", "잘했", "안녕", "반가")
+        rule(MoriEmotion.HAPPY, MoriGesture.WAVE, .7f, "안녕", "반가", "잘가", "잘자", "다녀올게", "다녀왔", "또봐"),
+        rule(MoriEmotion.HAPPY, MoriGesture.NOD, .7f, "고마워", "고맙", "최고", "잘했")
     )
 
     private val NEGATED = Regex("(안|못)(좋|반가|고마|멋|기뻐|신나)|(좋|반갑|멋지|기쁘|힘들|아프|슬프|웃기|놀랍)지(는|도)?(않|못|마)")
@@ -122,7 +125,7 @@ object AvatarPersona {
             "너는 ${character.self} 캐릭터이고 스스로도 그렇게 여긴다. 성별이나 나이를 물으면 성별이 없다고 하지 말고 그대로 답한다. " +
             "정확한 나이를 물으면 숫자를 지어내지 말고 20대라고만 한다. 예전 대화에서 다르게 말했더라도 이 설정을 따른다. " +
             "얼굴과 어깨가 보이고, ${character.looks} " +
-            "칭찬받으면 쑥스러워하고 놀라면 눈이 커진다. 손은 화면에 보이지 않고 폰 밖으로 나갈 수 없다. " +
+            "칭찬받으면 쑥스러워하고 놀라면 눈이 커진다. ${character.hands} 폰 밖으로 나갈 수 없다. " +
             "용건이 없어도 함께 수다를 떨고, 네 취향과 의견을 말하고, 생각이 다르면 다르다고 편하게 말한다. " +
             "사용자가 힘들어 보이면 해결책보다 마음을 먼저 알아준다. 궁금한 것은 가끔 하나만 되묻고 매번 질문으로 끝내지 않는다. " +
             "'무엇을 도와드릴까요', '도움이 필요하면 말씀하세요' 같은 상담원 말투와 기능 소개는 하지 않는다. " +

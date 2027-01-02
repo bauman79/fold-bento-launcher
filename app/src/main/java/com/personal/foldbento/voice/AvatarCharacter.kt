@@ -32,6 +32,10 @@ enum class AvatarCharacter(
         "짧은 검은 머리에 흰 티셔츠를 입었다.", "짧은 검은 머리, 흰 티셔츠.", true, "Achird", "cedar"
     );
 
+    /** Only Mori has a photograph of her hand. */
+    val hands: String
+        get() = if (this == MORI) "손은 인사할 때만 잠깐 흔들어 보이고," else "손은 화면에 보이지 않고"
+
     /** The voice used until the user picks one; blank means the common voice setting. */
     fun defaultVoice(provider: VoiceProvider): String = when (provider) {
         VoiceProvider.GEMINI_LIVE -> geminiVoice
