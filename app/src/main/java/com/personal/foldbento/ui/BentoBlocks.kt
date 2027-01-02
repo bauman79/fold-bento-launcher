@@ -116,6 +116,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import com.personal.foldbento.voice.avatarName
 import com.personal.foldbento.data.CalendarReader
 import com.personal.foldbento.data.KoreanSearchUtil
 import com.personal.foldbento.data.MediaControlHelper
@@ -223,6 +224,8 @@ fun BentoBlockContainer(
     voiceUi: com.personal.foldbento.voice.VoiceUiSnapshot = com.personal.foldbento.voice.VoiceUiSnapshot(),
     activeMoriTurn: dev.mori.b4.MoriTurn? = null,
     isAudioRecordCapturing: Boolean = false,
+    moriSpeaker: com.personal.foldbento.voice.AvatarCharacter? = null,
+    moriSpeakerElsewhere: Boolean = false,
     onToggleMoriVoice: () -> Unit = {},
     onStopVoice: () -> Unit = {},
     onMorningBriefing: () -> Unit = {},
@@ -255,7 +258,7 @@ fun BentoBlockContainer(
 
     if (showDeleteConfirm) {
         val displayTitle = block.title.replace("\n", " ").trim().takeIf { it.isNotBlank() }
-        val typeLabel = blockTypeKoreanLabel(block.type)
+        val typeLabel = blockTypeKoreanLabel(block)
         val labelSummary = if (displayTitle != null && displayTitle != typeLabel) "$typeLabel ($displayTitle)" else typeLabel
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
@@ -560,6 +563,8 @@ fun BentoBlockContainer(
                 voiceUi = voiceUi,
                 activeMoriTurn = activeMoriTurn,
                 isAudioRecordCapturing = isAudioRecordCapturing,
+                speaker = moriSpeaker,
+                speakerElsewhere = moriSpeakerElsewhere,
                 onToggleVoice = onToggleMoriVoice,
                 onStopVoice = onStopVoice,
                 onMorningBriefing = onMorningBriefing,
@@ -697,7 +702,7 @@ fun BentoBlockContainer(
                 ) {
                     Icon(Icons.Rounded.DragIndicator, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
                     Text(
-                        text = blockTypeKoreanLabel(block.type),
+                        text = blockTypeKoreanLabel(block),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -927,7 +932,7 @@ private fun SmallControlChip(label: String, onClick: () -> Unit) {
     }
 }
 
-private fun blockTypeKoreanLabel(type: BlockType): String = when (type) {
+private fun blockTypeKoreanLabel(block: DashboardBlock): String = when (block.type) {
     BlockType.CUSTOM_TITLE -> "타이틀"
     BlockType.CLOCK_DATE -> "시계·날짜"
     BlockType.WEATHER_CARD -> "날씨"
@@ -949,7 +954,7 @@ private fun blockTypeKoreanLabel(type: BlockType): String = when (type) {
     BlockType.PROJECT_TRACKER -> "프로젝트 진행률"
     BlockType.UP_NEXT_TIMELINE -> "다음 일정"
     BlockType.METRIC_COUNTER -> "목표 카운터"
-    BlockType.MORI_VOICE_CARD -> "모리 · 음성 대화"
+    BlockType.MORI_VOICE_CARD -> "${block.avatarName} · 음성 대화"
     BlockType.CLIPBOARD_SNIPPETS -> "원탭 복사"
     BlockType.MARKET_TICKER -> "환율 · 시세"
     BlockType.VOICE_MEMO_CARD -> "음성 메모"
@@ -1256,7 +1261,9 @@ private fun WeatherBentoCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "H ${snap.highC}° · L ${snap.lowC}°",
+                        text = "H ${snap.highC}°" + (if (isHalfWidth && LocalDensity.current.fontScale > 1.15f) "\n" else " · ") + "L ${snap.lowC}°",
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        lineHeight = 14.sp,
                         color = colors.muted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace

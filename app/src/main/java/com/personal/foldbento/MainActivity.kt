@@ -758,6 +758,7 @@ private fun LauncherRootScreen(
     val suggestedTodoApps = remember(installedApps) { viewModel.appsRepo.detectSuggestedTodoApps(installedApps) }
     val updateUi by viewModel.updateUiState.collectAsState()
     val moriActiveTurn by viewModel.moriActiveTurn.collectAsState()
+    val moriSpeaker by viewModel.moriSpeaker.collectAsState()
     val isAudioRecordCapturing by viewModel.isMicActivelyCapturing.collectAsState()
     val marketTicker by viewModel.marketTicker.collectAsState()
     val cameraState by viewModel.cameraState.collectAsState()
@@ -834,6 +835,7 @@ private fun LauncherRootScreen(
             weatherMap = weatherMap,
             voiceUi = voiceUi,
             activeTurn = moriActiveTurn,
+            speaker = moriSpeaker,
             isMicCapturing = isAudioRecordCapturing,
             camera = moriCamera,
             updateUi = updateUi,
@@ -1145,14 +1147,16 @@ private fun LauncherRootScreen(
                                         voiceUi = voiceUi,
                                         activeMoriTurn = moriActiveTurn,
                                         isAudioRecordCapturing = isAudioRecordCapturing,
+                                        moriSpeaker = moriSpeaker,
+                                        moriSpeakerElsewhere = tabBlocks.none { it.type == BlockType.MORI_VOICE_CARD && it.moriCharacter == moriSpeaker },
                                         onToggleMoriVoice = {
-                                            viewModel.toggleMoriVoiceConversation(blockId = blk.id) { msg ->
+                                            viewModel.toggleMoriVoiceConversation(blockId = blk.id, switchCharacter = true) { msg ->
                                                 viewModel.showToast(msg)
                                                 showVoiceSettingsSheet = true
                                             }
                                         },
                                         onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") },
-                                        onMorningBriefing = { viewModel.speakMorningBriefingNow() },
+                                        onMorningBriefing = { viewModel.speakMorningBriefingNow(blk.moriCharacter) },
                                         moriCamera = moriCamera.takeIf { blk.type == BlockType.MORI_VOICE_CARD },
                                         marketTickerSnapshot = marketTicker,
                                         hasMicPermission = hasMicPermission,
@@ -1240,10 +1244,10 @@ private fun LauncherRootScreen(
                                 } else if (foldMode == FoldMode.MAIN) {
                                     val tabHasMori = tabBlocks.any { it.type == BlockType.MORI_VOICE_CARD }
                                     val emptyHomeDoubleTapMod = if (state.voiceSettings.moriEmptyHomeDoubleTap && !editMode && tabHasMori) {
-                                        Modifier.pointerInput(tab.id, editMode, tabHasMori) {
+                                        Modifier.pointerInput(tab.id, editMode, tabBlocks) {
                                             detectTapGestures(
                                                 onDoubleTap = {
-                                                    viewModel.toggleMoriVoiceConversation { msg ->
+                                                    viewModel.toggleMoriVoiceConversation(tabBlocks.first { it.type == BlockType.MORI_VOICE_CARD }.id) { msg ->
                                                         viewModel.showToast(msg)
                                                         showVoiceSettingsSheet = true
                                                     }
@@ -1281,10 +1285,10 @@ private fun LauncherRootScreen(
                                 } else {
                                     val tabHasMori = tabBlocks.any { it.type == BlockType.MORI_VOICE_CARD }
                                     val emptyHomeDoubleTapMod = if (state.voiceSettings.moriEmptyHomeDoubleTap && !editMode && tabHasMori) {
-                                        Modifier.pointerInput(tab.id, editMode, tabHasMori) {
+                                        Modifier.pointerInput(tab.id, editMode, tabBlocks) {
                                             detectTapGestures(
                                                 onDoubleTap = {
-                                                    viewModel.toggleMoriVoiceConversation { msg ->
+                                                    viewModel.toggleMoriVoiceConversation(tabBlocks.first { it.type == BlockType.MORI_VOICE_CARD }.id) { msg ->
                                                         viewModel.showToast(msg)
                                                         showVoiceSettingsSheet = true
                                                     }

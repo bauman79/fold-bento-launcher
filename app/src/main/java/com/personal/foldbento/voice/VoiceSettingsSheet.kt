@@ -859,7 +859,7 @@ fun VoiceSettingsBottomSheet(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("장기 기억 (직접 지울 때만 삭제)", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text("이 폰에만 저장 · 앱 삭제나 폰 교체 시 사라짐 · \"기억해 줘\", \"그거 잊어줘\"", color = colors.muted, fontSize = 11.sp)
+                                    Text("대화는 캐릭터마다 따로, \"기억해 줘\"는 함께 기억 · 이 폰에만 저장 · 앱 삭제나 폰 교체 시 사라짐 · \"기억해 줘\", \"그거 잊어줘\"", color = colors.muted, fontSize = 11.sp)
                                 }
                                 Switch(
                                     checked = settings.conversationMemoryEnabled,
@@ -911,7 +911,8 @@ fun VoiceSettingsBottomSheet(
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     val ts = fmt.format(java.time.Instant.ofEpochMilli(entry.createdAtMillis))
                                                     Text(
-                                                        text = if (entry.fact) "📌 기억할 것 · $ts" else if (entry.pinned) "📌 고정 · $ts" else ts,
+                                                        text = (if (entry.fact) "📌 모두가 기억할 것 · " else if (entry.pinned) "📌 고정 · " else "") +
+                                                            (if (entry.fact) "" else (entry.who?.defaultName ?: "공통") + " · ") + ts,
                                                         color = if (entry.pinned) colors.accent else colors.muted,
                                                         fontSize = 9.5.sp,
                                                         fontWeight = FontWeight.SemiBold

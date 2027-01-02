@@ -78,6 +78,8 @@ interface VoiceAudioEngine {
     fun appendSpokenText(text: String) {}
     fun flushPlayback(reason: String = "barge_in")
     fun speakLocalKorean(text: String, onDone: () -> Unit)
+    /** The phone's own voice should sound like a man from the next sentence on. */
+    fun setLocalVoiceMale(male: Boolean) {}
     fun playTestTone(onResult: (String) -> Unit = {}) {}
     fun stopAll()
 }
@@ -953,6 +955,25 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
         }
     }
 
+    @Volatile private var localVoiceMale = false
+
+    override fun setLocalVoiceMale(male: Boolean) {
+        localVoiceMale = male
+    }
+
+    /** Call after setLanguage, which has just brought back the phone's usual Korean voice. */
+    private fun applyLocalVoice(engine: TextToSpeech) {
+        runCatching {
+            val voices = if (localVoiceMale) engine.voices.orEmpty().filter {
+                it.locale.language in setOf("ko", "kor") && !it.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+            } else emptyList()
+            val man = LocalVoicePick.male(voices.map { it.name })
+            val changed = man != null && engine.setVoice(voices.first { it.name == man }) == TextToSpeech.SUCCESS
+            engine.setPitch(if (localVoiceMale && !changed) LocalVoicePick.LOW_PITCH else 1f)
+        }
+    }
+
     override fun speakLocalKorean(text: String, onDone: () -> Unit) {
         if (text.isBlank()) {
             onDone()
@@ -990,6 +1011,7 @@ class AndroidVoiceAudioEngine(private val context: Context) : VoiceAudioEngine {
                 finishOnce()
                 return
             }
+            applyLocalVoice(engine)
             val tmpWav = java.io.File(context.cacheDir, "mori_tts_${myGen}.wav")
             runCatching { if (tmpWav.exists()) tmpWav.delete() }
             val synthUid = "synth_${myGen}_${UUID.randomUUID()}"

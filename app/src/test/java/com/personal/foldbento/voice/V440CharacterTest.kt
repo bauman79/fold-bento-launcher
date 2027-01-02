@@ -33,15 +33,6 @@ class V440CharacterTest {
         assertEquals("내 친구", block.copy(title = "내 친구").withCharacter(AvatarCharacter.DOYUN).title)
     }
 
-    @Test fun theFaceChangesOnEveryTalkWidgetButNowhereElse() {
-        val cover = block.copy(id = "c", foldMode = FoldMode.COVER, moriPersonaName = "모모")
-        val memo = block.copy(id = "n", type = BlockType.MEMO_CARD, title = "메모")
-        val changed = listOf(block, cover, memo).withCharacterEverywhere(AvatarCharacter.DOYUN)
-        assertEquals(listOf(AvatarCharacter.DOYUN, AvatarCharacter.DOYUN, AvatarCharacter.MORI), changed.map { it.moriCharacter })
-        assertEquals(memo, changed[2])
-        assertEquals("모모", changed[1].withCharacter(AvatarCharacter.MORI).avatarName)
-    }
-
     @Test fun savedWidgetsOpenAsMoriAndSurviveARoundTrip() {
         val old = """{"id":"m","foldMode":"MAIN","tabId":"t","type":"MORI_VOICE_CARD","title":"모리","moriPersonaName":"모모"}"""
         val opened = json.decodeFromString<DashboardBlock>(old)

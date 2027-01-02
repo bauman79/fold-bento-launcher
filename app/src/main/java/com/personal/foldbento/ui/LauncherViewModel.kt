@@ -6,8 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.foldbento.voice.AvatarCharacter
 import com.personal.foldbento.voice.avatarName
-import com.personal.foldbento.voice.withCharacter
-import com.personal.foldbento.voice.withCharacterEverywhere
+import com.personal.foldbento.voice.characterForNewWidget
+import com.personal.foldbento.voice.dressed
+import com.personal.foldbento.voice.restoreLayout
+import com.personal.foldbento.voice.withAvatarUpdate
 import com.personal.foldbento.data.CalendarReader
 import com.personal.foldbento.data.GalleryManager
 import com.personal.foldbento.data.InstalledAppsRepository
@@ -203,7 +205,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _editMode = MutableStateFlow(false)
     val editMode: StateFlow<Boolean> = _editMode.asStateFlow()
 
-    private val undoStack = ArrayDeque<List<DashboardBlock>>()
+    private val undoStack = ArrayDeque<Pair<List<DashboardBlock>, Boolean>>()
     private val _canUndo = MutableStateFlow(false)
     val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
 
@@ -1055,9 +1057,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 subtitle = "MORI B4",
                 moriMouthStrength = 1.0f,
                 moriReducedMotion = false
-            ).withCharacter(
-                _state.value.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD }?.moriCharacter ?: AvatarCharacter.MORI
-            )
+            ).let { _state.value.blocks.dressed(it, _state.value.blocks.characterForNewWidget(foldMode)) }
             BlockType.CLIPBOARD_SNIPPETS -> DashboardBlock(
                 id = UUID.randomUUID().toString(),
                 foldMode = foldMode,
@@ -1131,8 +1131,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun pushUndoSnapshot() {
-        undoStack.addLast(_state.value.blocks)
+    private fun pushUndoSnapshot(contentToo: Boolean = false) {
+        undoStack.addLast(_state.value.blocks to contentToo)
         while (undoStack.size > 15) undoStack.removeFirst()
         _canUndo.value = undoStack.isNotEmpty()
     }
@@ -1140,19 +1140,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun undoLayoutChange() {
         val prev = undoStack.removeLastOrNull() ?: return
         _canUndo.value = undoStack.isNotEmpty()
-        updateState { it.copy(blocks = prev) }
+        updateState { it.copy(blocks = if (prev.second) prev.first else restoreLayout(prev.first, it.blocks)) }
         showToast("이전 배치로 되돌렸습니다")
     }
 
     fun updateBlock(blockId: String, transform: (DashboardBlock) -> DashboardBlock) {
-        val before = _state.value.blocks.firstOrNull { it.id == blockId }?.moriCharacter
+        val before = _state.value.blocks.firstOrNull { it.id == blockId }
         updateState { st ->
-            val blocks = st.blocks.map { if (it.id == blockId) transform(it) else it }
-            val face = blocks.firstOrNull { it.id == blockId }?.moriCharacter
-            st.copy(blocks = if (face != null && face != before) blocks.withCharacterEverywhere(face) else blocks)
+            st.copy(blocks = st.blocks.firstOrNull { it.id == blockId }?.let { st.blocks.withAvatarUpdate(transform(it)) } ?: st.blocks)
         }
-        val after = _state.value.blocks.firstOrNull { it.id == blockId }?.moriCharacter
-        if (after != before && voiceOwnedByMori) {
+        val after = _state.value.blocks.firstOrNull { it.id == blockId }
+        if (after?.moriCharacter != before?.moriCharacter && voiceOwnedByMori &&
+            before?.moriCharacter == voiceSessionController.speaker.value
+        ) {
             // The running talk still has the previous character's voice and words.
             voiceOwnedByMori = false
             voiceSessionController.stopSession("character_changed")
@@ -1501,6 +1501,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    val moriSpeaker: StateFlow<AvatarCharacter?> = voiceSessionController.speaker
     val moriActiveTurn: StateFlow<dev.mori.b4.MoriTurn?> = voiceAudioEngine.moriActiveTurn
     val isMicActivelyCapturing: StateFlow<Boolean> = voiceAudioEngine.isMicActivelyCapturing
 
@@ -1536,6 +1537,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      */
     fun toggleMoriVoiceConversation(
         blockId: String? = null,
+        switchCharacter: Boolean = false,
         onNeedsSetup: (String) -> Unit = {}
     ): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
@@ -1545,9 +1547,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val st = _state.value
         val currentState = voiceSessionController.uiState.value.sessionState
         if (currentState.isActive) {
+            val tapped = st.blocks.firstOrNull { it.id == blockId }?.moriCharacter
+            val speaking = voiceSessionController.speaker.value
             voiceOwnedByMori = false
             voiceSessionController.stopSession("mori_user_toggle_off")
-            return false
+            // Tapping the other face means "now you": go on and start with that one.
+            if (!switchCharacter || tapped == null || speaking == null || tapped == speaking) return false
         }
         if (!st.voiceSettings.enabled) {
             onNeedsSetup("AI 음성 대화가 꺼져 있습니다. 설정에서 켜주세요.")
@@ -1770,7 +1775,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         voiceSessionController.dismissPostChatAction()
     }
 
-    fun speakMorningBriefingNow() {
+    fun speakMorningBriefingNow(character: AvatarCharacter? = null) {
         val pendingTodos = _state.value.todos.filter { !it.done }
         val todayEvents = _calendarEvents.value
         val weather = _weatherMap.value.values.firstOrNull()
@@ -1783,7 +1788,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             firstTodoTitle = pendingTodos.firstOrNull()?.title
         )
         voicePreviewer.stop()
-        voiceSessionController.speakOneShotBriefing(text, _state.value.voiceSettings.outputGain)
+        voiceSessionController.speakOneShotBriefing(text, _state.value.voiceSettings.outputGain, character)
     }
 
     fun addVoiceMemoEntry(blockId: String, text: String) {
@@ -1832,7 +1837,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showToast("저장된 프리셋이 없습니다. 먼저 저장해 주세요.")
             return
         }
-        pushUndoSnapshot()
+        pushUndoSnapshot(contentToo = true)
         updateState { cur ->
             cur.copy(
                 blocks = slot.blocks,
@@ -1939,8 +1944,8 @@ internal fun buildMorningBriefingText(
         append("오늘 등록된 일정은 없습니다. ")
     }
     if (pendingTodoCount > 0) {
-        append("남은 할일은 ${pendingTodoCount}개이며")
-        if (!firstTodoTitle.isNullOrBlank()) append(", 먼저 '${firstTodoTitle}'부터 확인해 보세요.")
+        append("남은 할일은 ${pendingTodoCount}개")
+        if (!firstTodoTitle.isNullOrBlank()) append("이며, 먼저 '${firstTodoTitle}'부터 확인해 보세요.")
         else append("입니다.")
     } else {
         append("남은 할일이 모두 완료되었습니다.")

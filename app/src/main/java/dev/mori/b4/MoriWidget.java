@@ -158,10 +158,10 @@ public final class MoriWidget extends FrameLayout implements TextureView.Surface
     }
     /** Reject stale callbacks in your session coordinator BEFORE calling this method. */
     public void setReply(MoriTurn turn){
+        // The audio player owns the turn and cancels it. A view only looks at it: the same reply goes on
+        // after a page swipe, or on another widget once the phone is folded.
         if(turn!=null)turn.setSyncOffsetMs(syncOffsetMs);
-        MoriTurn old=current.getAndSet(disposed||!active?null:turn);
-        if(old!=null&&old!=turn)old.cancel();
-        if((disposed||!active)&&turn!=null)turn.cancel();
+        current.set(disposed||!active?null:turn);
     }
     /** Pass actual recording state, independent of response audio (barge-in). */
     public void showState(Mode next,boolean recording){

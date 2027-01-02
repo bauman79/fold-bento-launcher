@@ -46,6 +46,7 @@ internal fun SimpleModeHost(
     weatherMap: Map<String, WeatherSnapshot>,
     voiceUi: VoiceUiSnapshot,
     activeTurn: MoriTurn?,
+    speaker: AvatarCharacter?,
     isMicCapturing: Boolean,
     camera: MoriCameraUi,
     updateUi: AppUpdateUiState,
@@ -191,9 +192,11 @@ internal fun SimpleModeHost(
                 voiceUi = voiceUi,
                 activeMoriTurn = activeTurn,
                 isAudioRecordCapturing = isMicCapturing,
+                speaker = speaker,
+                speakerElsewhere = true,
                 onToggleVoice = { toggleTalk() },
                 onStopVoice = { viewModel.stopVoiceConversation("mori_manual_stop") },
-                onMorningBriefing = { viewModel.speakMorningBriefingNow() },
+                onMorningBriefing = { viewModel.speakMorningBriefingNow(block.moriCharacter) },
                 camera = camera,
                 onLongPressEdit = {}
             )

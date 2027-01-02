@@ -298,8 +298,8 @@ class V420MemoryCameraTest {
         scope.cancel()
     }
 
-    private fun start(allowed: Boolean = true, mori: Boolean = true) =
-        assertTrue(controller.toggleSession(VoiceSettings(enabled = true, cameraLookEnabled = allowed), "모리", avatarPersona = mori))
+    private fun start(allowed: Boolean = true, mori: Boolean = true, who: AvatarCharacter = AvatarCharacter.MORI) =
+        assertTrue(controller.toggleSession(VoiceSettings(enabled = true, cameraLookEnabled = allowed), "모리", avatarPersona = mori, character = who))
 
     private fun say(text: String) = client.listener.onUserTranscript(client.sid, text)
     private fun answer(text: String) {
@@ -387,6 +387,28 @@ class V420MemoryCameraTest {
         start(mori = false)
         assertFalse("robot and cat have no camera", controller.lookWithCamera(CameraFacing.FRONT))
         assertFalse(client.config!!.cameraToolEnabled)
+    }
+
+    @Test
+    fun eachTalkIsRememberedByTheCharacterWhoHadIt() {
+        start()
+        assertEquals(AvatarCharacter.MORI, controller.speaker.value)
+        say("오늘 수영했어"); answer("멋지다")
+        controller.stopSession("x")
+        start(who = AvatarCharacter.DOYUN)
+        assertFalse(client.config!!.systemInstruction.contains("수영"))
+        say("내 동생은 민수야")
+        tool("1", "manage_memory", """{"action":"search","query":"수영"}""")
+        assertEquals("not_found", client.awaitResult(1).getString("status"))
+        tool("2", "manage_memory", """{"action":"remember","text":"동생 이름은 민수"}""")
+        answer("기억할게")
+        controller.stopSession("x")
+        assertEquals(AvatarCharacter.DOYUN, memory.listMemories().last().who)
+        start()
+        assertTrue(client.config!!.systemInstruction.contains("수영") && client.config!!.systemInstruction.contains("민수"))
+        controller.stopSession("x")
+        start(mori = false)
+        assertNull("the robot and the cat are nobody's character", controller.speaker.value)
     }
 
     @Test

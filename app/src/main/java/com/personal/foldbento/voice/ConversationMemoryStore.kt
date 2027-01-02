@@ -20,8 +20,16 @@ data class ConversationMemoryEntry(
     val assistantText: String,
     val pinned: Boolean = false,
     /** A lasting fact the user wants remembered (stored in [userText]), not a conversation turn. */
-    val fact: Boolean = false
-)
+    val fact: Boolean = false,
+    /** Who heard it. Null: nobody in particular (older memories), so every character knows it. */
+    val who: AvatarCharacter? = null
+) {
+    /** Facts are shared by all characters; a conversation belongs to the one who had it. */
+    fun knownTo(character: AvatarCharacter?): Boolean = character == null || fact || who == null || who == character
+
+    /** Said to [character], so "forget what I just said" may remove it. */
+    fun saidTo(character: AvatarCharacter?): Boolean = character == null || who == null || who == character
+}
 
 @Serializable
 private data class ConversationMemoryFile(
@@ -33,18 +41,19 @@ data class ForgetResult(val deleted: Int, val matched: Int)
 interface ConversationMemoryRepository {
     /** Every stored memory, oldest first. Nothing expires. */
     fun listMemories(): List<ConversationMemoryEntry>
-    fun recordTurn(userText: String, assistantText: String, nowMillis: Long = System.currentTimeMillis())
-    fun remember(fact: String, nowMillis: Long = System.currentTimeMillis()): Boolean
+    // `who` below is the character taking part; null sees and changes everything.
+    fun recordTurn(userText: String, assistantText: String, nowMillis: Long = System.currentTimeMillis(), who: AvatarCharacter? = null)
+    fun remember(fact: String, nowMillis: Long = System.currentTimeMillis(), who: AvatarCharacter? = null): Boolean
     /** Best matches first. A blank query lists the newest memories inside the date range. */
-    fun search(query: String, from: LocalDate? = null, to: LocalDate? = null, limit: Int = 6): List<ConversationMemoryEntry>
+    fun search(query: String, from: LocalDate? = null, to: LocalDate? = null, limit: Int = 6, who: AvatarCharacter? = null): List<ConversationMemoryEntry>
     /** Deletes memories containing every word of [query], but nothing when more than [maxDelete] match. */
-    fun forget(query: String, maxDelete: Int = 3): ForgetResult
+    fun forget(query: String, maxDelete: Int = 3, who: AvatarCharacter? = null): ForgetResult
     fun togglePin(id: String): Boolean
     fun deleteById(id: String): Boolean
-    fun clearRecent(count: Int = 1): Int
+    fun clearRecent(count: Int = 1, who: AvatarCharacter? = null): Int
     fun clearAll(): Int
-    fun buildPromptContext(recentTurns: Int = 12): String
-    fun buildLocalContext(query: String, maxChars: Int = 140): String
+    fun buildPromptContext(recentTurns: Int = 12, who: AvatarCharacter? = null): String
+    fun buildLocalContext(query: String, maxChars: Int = 140, who: AvatarCharacter? = null): String
     fun describe(entry: ConversationMemoryEntry): String
 }
 
@@ -81,19 +90,19 @@ abstract class BaseConversationMemoryStore(
 
     override fun listMemories(): List<ConversationMemoryEntry> = synchronized(lock) { readRawEntries() }
 
-    override fun recordTurn(userText: String, assistantText: String, nowMillis: Long) {
+    override fun recordTurn(userText: String, assistantText: String, nowMillis: Long, who: AvatarCharacter?) {
         val cleanUser = sanitize(userText)
         val cleanAssistant = sanitize(assistantText)
         if (cleanUser.isBlank() && cleanAssistant.isBlank()) return
-        append(nowMillis) { ConversationMemoryEntry(it, nowMillis, cleanUser, cleanAssistant) }
+        append(nowMillis) { ConversationMemoryEntry(it, nowMillis, cleanUser, cleanAssistant, who = who) }
     }
 
-    override fun remember(fact: String, nowMillis: Long): Boolean {
+    override fun remember(fact: String, nowMillis: Long, who: AvatarCharacter?): Boolean {
         val clean = sanitize(fact)
         if (clean.isBlank()) return false
         synchronized(lock) {
             if (readRawEntries().any { it.fact && it.userText == clean }) return true
-            append(nowMillis) { ConversationMemoryEntry(it, nowMillis, clean, "", pinned = true, fact = true) }
+            append(nowMillis) { ConversationMemoryEntry(it, nowMillis, clean, "", pinned = true, fact = true, who = who) }
         }
         return true
     }
@@ -106,8 +115,8 @@ abstract class BaseConversationMemoryStore(
         writeRawEntries(all + make("mem_${nowMillis}_$n"))
     }
 
-    override fun search(query: String, from: LocalDate?, to: LocalDate?, limit: Int): List<ConversationMemoryEntry> {
-        val inRange = listMemories().filter { e ->
+    override fun search(query: String, from: LocalDate?, to: LocalDate?, limit: Int, who: AvatarCharacter?): List<ConversationMemoryEntry> {
+        val inRange = listMemories().filter { it.knownTo(who) }.filter { e ->
             val day = Instant.ofEpochMilli(e.createdAtMillis).atZone(zoneId).toLocalDate()
             (from == null || day >= from) && (to == null || day <= to)
         }
@@ -128,11 +137,11 @@ abstract class BaseConversationMemoryStore(
             .take(limit).map { it.first }
     }
 
-    override fun forget(query: String, maxDelete: Int): ForgetResult = synchronized(lock) {
+    override fun forget(query: String, maxDelete: Int, who: AvatarCharacter?): ForgetResult = synchronized(lock) {
         val terms = terms(query)
         if (terms.isEmpty()) return ForgetResult(0, 0)
         val all = readRawEntries()
-        val hits = all.filter { e -> searchable(e).let { text -> terms.all { text.contains(it) } } }
+        val hits = all.filter { it.knownTo(who) }.filter { e -> searchable(e).let { text -> terms.all { text.contains(it) } } }
         if (hits.isEmpty() || hits.size > maxDelete) return ForgetResult(0, hits.size)
         writeRawEntries(all - hits.toSet())
         ForgetResult(hits.size, hits.size)
@@ -162,17 +171,19 @@ abstract class BaseConversationMemoryStore(
     }
 
     /** Removes the last [count] turns together with facts saved during them. */
-    override fun clearRecent(count: Int): Int = synchronized(lock) {
+    override fun clearRecent(count: Int, who: AvatarCharacter?): Int = synchronized(lock) {
         val all = readRawEntries()
-        if (all.isEmpty()) return 0
-        val turns = all.indices.filter { !all[it].fact }
-        val keep = when {
-            turns.isEmpty() -> (all.size - count.coerceAtLeast(1)).coerceAtLeast(0)
+        val mine = all.indices.filter { all[it].saidTo(who) }
+        if (mine.isEmpty()) return 0
+        val turns = mine.filter { !all[it].fact }
+        val start = when {
+            turns.isEmpty() -> mine[(mine.size - count.coerceAtLeast(1)).coerceAtLeast(0)]
             turns.size <= count -> turns.first()
             else -> turns[turns.size - count.coerceAtLeast(1) - 1] + 1
         }
-        writeRawEntries(all.take(keep))
-        all.size - keep
+        val gone = mine.filter { it >= start }.toSet()
+        writeRawEntries(all.filterIndexed { i, _ -> i !in gone })
+        gone.size
     }
 
     override fun clearAll(): Int = synchronized(lock) {
@@ -181,8 +192,8 @@ abstract class BaseConversationMemoryStore(
         count
     }
 
-    override fun buildPromptContext(recentTurns: Int): String {
-        val all = listMemories()
+    override fun buildPromptContext(recentTurns: Int, who: AvatarCharacter?): String {
+        val all = listMemories().filter { it.knownTo(who) }
         if (all.isEmpty()) return ""
         var budget = PINNED_PROMPT_CHARS
         val pinned = all.filter { it.pinned }.asReversed().takeWhile { e ->
@@ -197,9 +208,9 @@ abstract class BaseConversationMemoryStore(
     }
 
     /** The on-device model has very little room: the best match first, then the last turn. */
-    override fun buildLocalContext(query: String, maxChars: Int): String {
-        val last = listMemories().lastOrNull { !it.fact }
-        val picked = (search(query, limit = 2) + listOfNotNull(last)).distinctBy { it.id }
+    override fun buildLocalContext(query: String, maxChars: Int, who: AvatarCharacter?): String {
+        val last = listMemories().lastOrNull { !it.fact && it.knownTo(who) }
+        val picked = (search(query, limit = 2, who = who) + listOfNotNull(last)).distinctBy { it.id }
         val each = if (picked.isEmpty()) 0 else maxChars / picked.size - 1
         return picked.joinToString("\n") { e ->
             (if (e.fact) e.userText else listOf(e.userText, e.assistantText).filter { it.isNotBlank() }.joinToString(" → ")).take(each)

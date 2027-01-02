@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -29,8 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.personal.foldbento.model.DashboardBlock
 import com.personal.foldbento.theme.BentoColors
@@ -96,6 +100,10 @@ fun MoriVoiceWidgetCard(
     voiceUi: VoiceUiSnapshot,
     activeMoriTurn: MoriTurn?,
     isAudioRecordCapturing: Boolean,
+    /** Who is talking now; another character's card stays calm. Null: every card follows the talk. */
+    speaker: AvatarCharacter? = null,
+    /** The talking character has no card on this screen, so this card offers to end the talk. */
+    speakerElsewhere: Boolean = false,
     onToggleVoice: () -> Unit,
     onStopVoice: () -> Unit,
     onMorningBriefing: () -> Unit = {},
@@ -103,6 +111,10 @@ fun MoriVoiceWidgetCard(
     onLongPressEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val othersTalk = voiceUi.sessionState.isActive && speaker != null && speaker != block.moriCharacter
+    @Suppress("NAME_SHADOWING")
+    val voiceUi = if (speaker == null || speaker == block.moriCharacter) voiceUi else VoiceUiSnapshot()
+    val idlePlay = block.moriIdlePlay && !othersTalk
     val latestToggle by rememberUpdatedState(onToggleVoice)
     val latestLongPress by rememberUpdatedState(onLongPressEdit)
     val moriMode = mapVoiceStateToMoriMode(voiceUi.sessionState)
@@ -193,6 +205,9 @@ fun MoriVoiceWidgetCard(
                 if (lastActive != isHomeActive) {
                     view.setHomeActive(isHomeActive)
                     lastActive = isHomeActive
+                    // A hidden widget falls back to idle by itself: tell it again what is going on.
+                    lastMode = null
+                    lastTurn = null
                 }
                 if (lastEdit != editMode) {
                     view.setEditing(editMode)
@@ -220,9 +235,9 @@ fun MoriVoiceWidgetCard(
                     view.setReply(desiredTurn)
                     lastTurn = desiredTurn
                 }
-                val expression = Triple(block.moriExpressiveness, block.moriAutoGesture, block.moriIdlePlay)
+                val expression = Triple(block.moriExpressiveness, block.moriAutoGesture, idlePlay)
                 if (lastExpression != expression) {
-                    view.setExpression(moriRichness(block.moriExpressiveness), block.moriAutoGesture, block.moriIdlePlay)
+                    view.setExpression(moriRichness(block.moriExpressiveness), block.moriAutoGesture, idlePlay)
                     lastExpression = expression
                 }
                 val cue = voiceUi.avatarCue
@@ -238,22 +253,10 @@ fun MoriVoiceWidgetCard(
         )
 
         if (!editMode && !voiceUi.sessionState.isActive) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x9E1B2936))
-                    .clickable { onMorningBriefing() }
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.material3.Text(
-                    text = "브리핑",
-                    color = Color.White,
-                    fontSize = androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                )
+            if (othersTalk && speakerElsewhere && speaker != null) {
+                CardButton("${speaker.defaultName} 대화 종료", Modifier.align(Alignment.TopStart), onStopVoice)
+            } else if (!othersTalk) {
+                CardButton("브리핑", Modifier.align(Alignment.TopStart), onMorningBriefing)
             }
         }
 
@@ -266,22 +269,26 @@ fun MoriVoiceWidgetCard(
 
         if (!editMode && voiceUi.sessionState.isActive) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xB81B2936))
-                    .clickable { onStopVoice() },
-                contentAlignment = Alignment.Center
+                Modifier.align(Alignment.TopEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onStopVoice() }.padding(8.dp),
+                contentAlignment = Alignment.TopEnd
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "대화 즉시 종료",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xB81B2936)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, "대화 즉시 종료", Modifier.size(17.dp), tint = Color.White)
+                }
             }
         }
     }
+}
+
+/** Small pill with a finger-sized touch area around it. */
+@Composable
+private fun CardButton(label: String, modifier: Modifier, onClick: () -> Unit) = Box(
+    modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+        .padding(8.dp),
+    contentAlignment = Alignment.TopStart
+) {
+    Text(
+        label, color = Color.White, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(Color(0xB81B2936)).padding(horizontal = 10.dp, vertical = 5.dp)
+    )
 }

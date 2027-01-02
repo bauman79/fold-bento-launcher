@@ -2465,7 +2465,7 @@ private fun BlockEditorExtendedTypeContent(
                         onSelect = { if (it != block.moriCharacter) { onStopPreview(); onUpdateBlock(block.withCharacter(it)) } }
                     )
                     Text(
-                        text = "이름·말투·성격·목소리는 캐릭터마다 따로 기억합니다. 카드 안을 두 번 톡톡하면 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
+                        text = "위젯마다 다른 캐릭터를 둘 수 있습니다. 대화 기억은 캐릭터마다 따로이고, \"기억해 줘\"라고 한 내용은 함께 압니다. 카드 안을 두 번 톡톡하면 대화가 시작되고, 다시 두 번 누르면 종료됩니다.",
                         color = colors.muted,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp
