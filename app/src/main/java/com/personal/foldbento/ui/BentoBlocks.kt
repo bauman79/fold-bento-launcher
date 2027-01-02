@@ -1,5 +1,6 @@
 package com.personal.foldbento.ui
 
+import androidx.compose.material3.LocalTextStyle
 import android.net.Uri
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
@@ -303,7 +304,7 @@ fun BentoBlockContainer(
     ) {
         val cardFill = if (matchRowHeight) Modifier.fillMaxHeight() else Modifier
 
-        CompositionLocalProvider(LocalWidgetPoint provides block.pointOn) { when (block.type) {
+        CompositionLocalProvider(LocalWidgetPoint provides block.pointOn, LocalStillWidgets provides globalReducedMotion) { when (block.type) {
             BlockType.CUSTOM_TITLE -> CustomTitleCard(
                 block = block,
                 isHalfWidth = isHalfWidth,
@@ -339,6 +340,22 @@ fun BentoBlockContainer(
                     }
                     onRefreshWeather(key)
                 },
+                onConfigure = onEditBlock,
+                onLongPress = onLongPressEnterEdit
+            )
+            BlockType.SCENERY_CARD -> com.personal.foldbento.scenery.SceneryCard(
+                block = block,
+                snapshot = weatherSnapshot,
+                needsLocationPermission = block.weatherUseCurrentLocation && !hasLocationPermission,
+                compact = isHalfWidth,
+                editMode = editMode,
+                active = moriHomeActive,
+                reducedMotion = globalReducedMotion,
+                fillHeight = matchRowHeight,
+                modifier = cardFill,
+                onRequestLocationPermission = onRequestLocationPermission,
+                onRefresh = { onRefreshWeather(block.weatherKey) },
+                onOpenWeather = { if (block.weatherAppPackage.isNotBlank()) onLaunchPackage(block.weatherAppPackage) else onRefreshWeather(block.weatherKey) },
                 onConfigure = onEditBlock,
                 onLongPress = onLongPressEnterEdit
             )
@@ -764,6 +781,7 @@ internal fun blockTypeKoreanLabel(block: DashboardBlock): String = when (block.t
     BlockType.CUSTOM_TITLE -> "타이틀"
     BlockType.CLOCK_DATE -> "시계·날짜"
     BlockType.WEATHER_CARD -> "날씨"
+    BlockType.SCENERY_CARD -> "3D 풍경 날씨"
     BlockType.MEDIA_PLAYER -> "미디어"
     BlockType.THEME_SWITCH -> "테마 스위치"
     BlockType.PINNED_APPS -> "고정 앱"
@@ -4060,6 +4078,7 @@ private fun TodoBentoCard(
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)
+                                        .pop(item.done)
                                         .clip(checkShape)
                                         .background(
                                             when {
@@ -4127,15 +4146,7 @@ private fun TodoBentoCard(
                                         }
                                         .padding(horizontal = 4.dp, vertical = 3.dp)
                                 ) {
-                                    Text(
-                                        text = item.title,
-                                        color = if (item.done) colors.muted else colors.ink,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    StrikeText(item.title, item.done, if (item.done) colors.muted else colors.ink, LocalTextStyle.current.merge(TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium)), maxLines = 2)
                                     if (item.note.isNotBlank()) Text(item.note, color = colors.muted, fontSize = 13.sp)
                                 }
                                 IconButton(
@@ -4228,12 +4239,14 @@ private fun PhotoGalleryCard(
             )
     ) {
         if (model != null) {
-            AsyncImage(
-                model = model,
-                contentDescription = block.title.ifBlank { "갤러리 사진" },
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            SettlingPhoto(model, Modifier.fillMaxSize()) { shown ->
+                AsyncImage(
+                    model = shown,
+                    contentDescription = block.title.ifBlank { "갤러리 사진" },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -5438,6 +5451,7 @@ private fun HabitTrackerCard(
                         modifier = Modifier
                             .size(if (isHalfWidth) 15.dp else 16.dp)
                             .clip(if (colors.isMatrix) RoundedCornerShape(4.dp) else CircleShape)
+                            .pop(checked)
                             .background(dotColor)
                             .border(
                                 width = if (isToday) 1.5.dp else 0.6.dp,

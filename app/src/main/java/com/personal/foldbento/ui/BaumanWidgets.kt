@@ -1,5 +1,7 @@
 package com.personal.foldbento.ui
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.LocalTextStyle
 import android.graphics.Paint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -1035,7 +1037,7 @@ internal fun TodoSegmentedBarCard(
     val strong = colors.progress
     val total = scopedTodos.size
     val doneCount = scopedTodos.count { it.done }
-    val pct = if (total == 0) 0 else ((doneCount * 100f) / total).roundToInt()
+    val pct = rolling(if (total == 0) 0 else ((doneCount * 100f) / total).roundToInt())
     val nextTodo = scopedTodos.firstOrNull { !it.done }
 
     Column(
@@ -1232,15 +1234,7 @@ internal fun TodoCompactSlipCard(
                                 .clip(CircleShape)
                                 .background(if (item.done) colors.muted.copy(alpha = 0.4f) else colors.ink)
                         )
-                        Text(
-                            text = item.title,
-                            color = if (item.done) colors.muted else colors.ink,
-                            fontSize = 14.sp,
-                            fontWeight = if (item.done) FontWeight.Normal else FontWeight.Medium,
-                            textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        StrikeText(item.title, item.done, if (item.done) colors.muted else colors.ink, LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, fontWeight = if (item.done) FontWeight.Normal else FontWeight.Medium)), maxLines = 1)
                     }
                 }
             }
@@ -1490,6 +1484,7 @@ internal fun HabitStreakCalendarCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
+                                .pop(checked)
                                 .clip(CircleShape)
                                 .background(bg)
                                 .then(
@@ -2463,9 +2458,9 @@ internal fun MetricCounterCard(
     val value = block.metricValue.coerceAtLeast(0)
     val step = block.metricStep.coerceAtLeast(1)
     val frac = (value.toFloat() / target).coerceIn(0f, 1f)
-    val pct = ((value * 100f) / target).roundToInt().coerceAtLeast(0)
+    val pct = rolling(((value * 100f) / target).roundToInt().coerceAtLeast(0))
     val animFrac by animateFloatAsState(frac, label = "metric-frac")
-    val formattedVal = remember(value) { String.format(Locale.US, "%,d", value) }
+    val formattedVal = String.format(Locale.US, "%,d", rolling(value))
 
     when (block.metricDisplayStyle) {
         MetricDisplayStyle.BIG_PERCENT -> {

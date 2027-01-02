@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircleOutline
@@ -539,6 +540,7 @@ fun AddBlockBottomSheet(
                 Triple(BlockType.METRIC_COUNTER, Icons.Rounded.DonutLarge, "목표 카운터" to "물, 칼로리, 독서를 눌러서 기록"),
                 Triple(BlockType.HABIT_TRACKER, Icons.Rounded.GridView, "습관" to "매일 했는지 표시하고 이어 가기"),
                 Triple(BlockType.CLOCK_DATE, Icons.Rounded.Timer, "시계 · 날짜" to "디지털, 아날로그, 달력 넘김 3가지"),
+                Triple(BlockType.SCENERY_CARD, Icons.Rounded.Landscape, "3D 풍경 날씨" to "고른 지역의 작은 모형에 날씨와 시계를 함께"),
                 Triple(BlockType.WEATHER_CARD, Icons.Rounded.WbSunny, "날씨" to "지금 위치 또는 고른 지역"),
                 Triple(BlockType.MEDIA_PLAYER, Icons.Rounded.PlayCircleOutline, "음악" to "재생 중인 곡과 조작 버튼"),
                 Triple(BlockType.DEVICE_STATS, Icons.Rounded.Speed, "배터리 · 기기 상태" to "배터리, 메모리, 저장 공간"),
@@ -761,6 +763,7 @@ fun BlockEditorBottomSheet(
                 BlockType.CUSTOM_TITLE -> Icons.Rounded.Title to "커스텀 타이틀"
                 BlockType.CLOCK_DATE -> Icons.Rounded.Timer to "시계 · 날짜 · 배터리 링"
                 BlockType.WEATHER_CARD -> Icons.Rounded.WbSunny to "Bauman 날씨 위젯"
+                BlockType.SCENERY_CARD -> Icons.Rounded.Landscape to "3D 풍경 · 날씨 · 시계"
                 BlockType.MEDIA_PLAYER -> Icons.Rounded.PlayCircleOutline to "미디어 플레이어"
                 BlockType.THEME_SWITCH -> Icons.Rounded.Contrast to "테마 스위치"
                 BlockType.PINNED_APPS -> Icons.Rounded.Apps to "고정 앱 (퀵런치)"
@@ -1087,6 +1090,14 @@ fun BlockEditorBottomSheet(
                         listHeight = 300.dp
                     )
                 }
+
+                BlockType.SCENERY_CARD -> com.personal.foldbento.scenery.SceneryEditor(
+                    block = block,
+                    hasLocationPermission = hasLocationPermission,
+                    onRequestLocationPermission = onRequestLocationPermission,
+                    onRefresh = { key -> if (key == com.personal.foldbento.data.WeatherRepository.CURRENT_LOCATION_KEY) onRefreshCurrentLocation() else onRefreshWeather(key) },
+                    onUpdateBlock = onUpdateBlock
+                )
 
                 BlockType.WEATHER_CARD -> {
                     var cityInput by remember(block.id) { mutableStateOf(block.weatherCity) }

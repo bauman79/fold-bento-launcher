@@ -92,7 +92,7 @@ enum class SettingsPage(val title: String, private val parentName: String? = "LI
     VOICE("공통 목소리", "AI"),
     PLANS("일정과 검색"),
     MEMORY("기억"),
-    PETS("로봇과 고양이"),
+    PETS("로봇 · 고양이 · 사무라이"),
     ADMIN("백업과 업데이트");
 
     val parent: SettingsPage? get() = parentName?.let(::valueOf)

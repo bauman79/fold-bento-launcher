@@ -57,7 +57,7 @@ internal fun canSwapColumn(block: DashboardBlock, foldMode: FoldMode): Boolean =
     foldMode == FoldMode.MAIN && block.widthSpan >= 2
 
 internal fun hasHeightHandle(block: DashboardBlock): Boolean =
-    block.type == BlockType.SYSTEM_WIDGET || block.type == BlockType.PHOTO_GALLERY
+    block.type == BlockType.SYSTEM_WIDGET || block.type == BlockType.PHOTO_GALLERY || block.type == BlockType.SCENERY_CARD
 
 /**
  * Top-left corner, in page coordinates, of a [bar] belonging to [card]: just below the card, above it when the page

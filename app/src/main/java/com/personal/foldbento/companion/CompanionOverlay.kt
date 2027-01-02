@@ -315,7 +315,11 @@ fun LauncherCompanionLayer(
         activeCharacters.distinct().ifEmpty { listOf(character) }
     }
     val hasRobot = CompanionCharacter.BAUMAN_BOT in roster
-    val activeCats = remember(roster) { roster.filter { it != CompanionCharacter.BAUMAN_BOT } }
+    val activeCats = remember(roster) { roster.filter { it.isCat } }
+    val hasSamurai = CompanionCharacter.SAMURAI in roster
+    val samurai = remember { SamuraiEngine() }
+    var samuraiFrame by remember { mutableStateOf(samurai.frame()) }
+    val samuraiPictures = rememberSamuraiPictures(wanted = hasSamurai)
     val primaryChar = remember(roster, character) {
         if (character in roster) character else roster.first()
     }
@@ -375,6 +379,7 @@ fun LauncherCompanionLayer(
     val voiceLevel = levelFlow.collectAsState()
     LaunchedEffect(voiceUi.sessionState, levelFlow, activeVoiceCharacter, roster) {
         val speaker = activeVoiceCharacter
+        samurai.setTalking(if (speaker == CompanionCharacter.SAMURAI) voiceUi.sessionState else VoiceSessionState.IDLE)
         levelFlow.collect { level ->
             robotEngine.setVoiceReaction(
                 if (speaker == CompanionCharacter.BAUMAN_BOT) voiceUi.sessionState else VoiceSessionState.IDLE,
@@ -494,6 +499,7 @@ fun LauncherCompanionLayer(
                     robotEngine.startDemo(st, latestRobotTuning, demoSeed = debugSeed)
                     robotSnap = robotEngine.snapshot()
                 }
+                if (hasSamurai) { samurai.demo(st, latestRobotTuning); samuraiFrame = samurai.frame() }
                 latestActiveCats.forEachIndexed { idx, breed ->
                     val eng = catEngines[breed] ?: return@forEachIndexed
                     eng.startDemo(st, latestCatTuning, demoSeed = debugSeed + (idx + 1) * 31L)
@@ -528,6 +534,7 @@ fun LauncherCompanionLayer(
                 robotEngine.ensureInitialized(st, latestRobotTuning)
                 robotSnap = robotEngine.snapshot()
             }
+            if (hasSamurai) { samurai.place(st, latestRobotTuning); samuraiFrame = samurai.frame() }
             activeCats.forEach { breed ->
                 val eng = catEngines[breed] ?: return@forEach
                 eng.resetTiming()
@@ -536,9 +543,25 @@ fun LauncherCompanionLayer(
             }
         }
 
+        // The swordsman keeps his own time: while he only breathes, a few frames a second are enough.
+        LaunchedEffect(lifecycleOwner, shouldPause, widthPx, heightPx, floorYPx, hasSamurai) {
+            if (shouldPause || !hasSamurai) return@LaunchedEffect
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                var last = 0L
+                while (true) {
+                    if (samurai.calm) kotlinx.coroutines.delay(if (latestRobotTuning.reducedMotion) 400 else 55)
+                    withFrameNanos { now ->
+                        val dt = if (last == 0L) 0f else (now - last) / 1_000_000_000f
+                        last = now
+                        samuraiFrame = samurai.step(dt, buildStage(), latestRobotTuning)
+                    }
+                }
+            }
+        }
+
         // Single shared lifecycle-aware 60fps loop stepping only active companions
         LaunchedEffect(lifecycleOwner, shouldPause, widthPx, heightPx, floorYPx, roster) {
-            if (shouldPause) {
+            if (shouldPause || !hasRobot && activeCats.isEmpty()) {
                 robotEngine.resetTiming()
                 catEngines.values.forEach { it.resetTiming() }
                 return@LaunchedEffect
@@ -602,6 +625,7 @@ fun LauncherCompanionLayer(
                         reducedMotion = reducedMotion
                     )
                 }
+                if (hasSamurai) drawSamurai(samuraiFrame, samuraiPictures, still = reducedMotion)
                 if (hasRobot && robotLayout != null) {
                     if (debugOverlay) drawRobotDebugOverlay(st, robotSnap, robotLayout, debugTapTelemetry, densityPx)
                     val photoDrawn = drawPhotographicRobot(
@@ -625,7 +649,26 @@ fun LauncherCompanionLayer(
             if (!shouldPause) {
                 val a11yActionLabel = if (voiceUi.sessionState.isActive) "캐릭터와 대화 종료" else "캐릭터와 대화 시작"
 
+                if (hasSamurai) samuraiFrame.body(minTapTargetPx)?.let { body ->
+                    SamuraiTouch(
+                        body = body,
+                        name = if (roster.size == 1) customName.trim().ifBlank { CompanionCharacter.SAMURAI.label } else CompanionCharacter.SAMURAI.label,
+                        talkLabel = a11yActionLabel.takeIf { voiceDoubleTapEnabled },
+                        canCarry = interactive,
+                        doubleTapMs = doubleTapTimeoutMs,
+                        slop = touchSlopPx,
+                        onTap = { head -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); samurai.tap(head, buildStage()) },
+                        onTalk = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            activeVoiceCharacter = CompanionCharacter.SAMURAI
+                            latestOnVoiceDoubleTapFor?.invoke(CompanionCharacter.SAMURAI) ?: latestOnVoiceDoubleTap()
+                        },
+                        onCarry = { at -> samurai.carry(at.x, at.y) },
+                        onLetGo = { samurai.letGo(buildStage()) }
+                    )
+                }
                 for (ch in roster) {
+                    if (ch == CompanionCharacter.SAMURAI) continue
                     val isCatChar = ch != CompanionCharacter.BAUMAN_BOT
                     val hitRect = if (isCatChar) {
                         catLayouts[ch]?.combinedHitRect
@@ -829,6 +872,8 @@ fun LauncherCompanionLayer(
                 for (ch in roster) {
                     val (emoText, emoAlpha, anchorRect) = if (ch == CompanionCharacter.BAUMAN_BOT) {
                         Triple(robotSnap.miniEmoticon, robotSnap.miniEmoticonAlpha, robotLayout?.outerRect)
+                    } else if (ch == CompanionCharacter.SAMURAI) {
+                        Triple(samuraiFrame.word, samuraiFrame.wordAlpha, samuraiFrame.body(1f))
                     } else {
                         val cSnap = getCatSnap(ch)
                         Triple(cSnap.miniEmoticon, cSnap.miniEmoticonAlpha, catLayouts[ch]?.spriteRect)
@@ -871,6 +916,8 @@ fun LauncherCompanionLayer(
             if (voiceUi.sessionState != VoiceSessionState.IDLE && !shouldPause) {
                 val speakerRect: WorldRect = if (activeVoiceCharacter == CompanionCharacter.BAUMAN_BOT && robotLayout != null) {
                     robotLayout.outerRect
+                } else if (activeVoiceCharacter == CompanionCharacter.SAMURAI && samuraiFrame.body(1f) != null) {
+                    samuraiFrame.body(1f)!!
                 } else {
                     catLayouts[activeVoiceCharacter]?.spriteRect
                         ?: robotLayout?.outerRect
@@ -880,6 +927,7 @@ fun LauncherCompanionLayer(
                 val allCharRects = buildList {
                     if (robotLayout != null) add(robotLayout.outerRect)
                     catLayouts.values.forEach { add(it.spriteRect) }
+                    if (hasSamurai) samuraiFrame.body(1f)?.let { add(it) }
                 }
 
                 val defaultBubbleWpx = with(density) { 256.dp.toPx() }
@@ -1340,7 +1388,7 @@ fun LauncherCompanionLayer(
 
             // ===== DEBUG-ONLY VISUAL INSPECTION HUD (Zero debug markings when debugOverlay == false!) =====
             if (debugOverlay && !shouldPause) {
-                val primaryIsCat = primaryChar != CompanionCharacter.BAUMAN_BOT
+                val primaryIsCat = primaryChar.isCat
                 val primaryCatSnap = if (primaryIsCat) getCatSnap(primaryChar) else null
                 val primaryCatLayout = if (primaryIsCat) catLayouts[primaryChar] else null
                 val statusText = if (primaryIsCat && primaryCatSnap != null) {
@@ -1541,6 +1589,71 @@ private fun DrawScope.drawCatDebugOverlay(
     drawDebugTapMarker(lastTap, density)
 }
 
+/** Tap the hat for a pose, the body for a cut, twice for a talk; drag to carry him. */
+@Composable
+private fun SamuraiTouch(
+    body: WorldRect,
+    name: String,
+    talkLabel: String?,
+    canCarry: Boolean,
+    doubleTapMs: Long,
+    slop: Float,
+    onTap: (head: Boolean) -> Unit,
+    onTalk: () -> Unit,
+    onCarry: (Offset) -> Unit,
+    onLetGo: () -> Unit
+) {
+    val density = LocalDensity.current
+    val latestBody by rememberUpdatedState(body)
+    val tap by rememberUpdatedState(onTap)
+    val talk by rememberUpdatedState(onTalk)
+    val carry by rememberUpdatedState(onCarry)
+    val letGo by rememberUpdatedState(onLetGo)
+    Box(
+        Modifier
+            .offset { IntOffset(body.left.roundToInt(), body.top.roundToInt()) }
+            .size(with(density) { body.width.toDp() }, with(density) { body.height.toDp() })
+            .semantics {
+                contentDescription = if (talkLabel != null) "$name 음성 동반자" else name
+                if (talkLabel != null) customActions = listOf(CustomAccessibilityAction(talkLabel) { talk(); true })
+            }
+            .pointerInput(canCarry, talkLabel != null) {
+                var lastTap = 0L
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val start = System.currentTimeMillis()
+                    // He moves under the finger, so the finger is followed on the screen, not on him.
+                    var at = Offset(latestBody.left + down.position.x, latestBody.top + down.position.y)
+                    val head = down.position.y < latestBody.height * .3f
+                    var moved = Offset.Zero
+                    var carrying = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } > 1) break
+                            val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val by = c.position - c.previousPosition
+                            at += by; moved += by
+                            if (!c.pressed) {
+                                val now = System.currentTimeMillis()
+                                if (carrying) c.consume()
+                                else if (moved.getDistance() < slop && now - start < 320L) {
+                                    c.consume()
+                                    if (talkLabel != null && now - lastTap in 1L..doubleTapMs) { lastTap = 0L; talk() } else { lastTap = now; tap(head) }
+                                }
+                                break
+                            }
+                            if (canCarry && !carrying && moved.getDistance() > slop && now(start) > 140L) carrying = true
+                            if (carrying) { c.consume(); carry(at) }
+                        }
+                    } finally { if (carrying) letGo() }
+                }
+            }
+    )
+}
+
+private fun now(since: Long) = System.currentTimeMillis() - since
+
 /**
  * Live Preview Thumbnail for the settings (renders real photographic robot & cat PNGs via shared LRU atlas).
  */
@@ -1553,8 +1666,11 @@ fun CompanionPreviewThumbnail(
     val catAtlas = rememberCatSpriteAtlas()
     val robotAtlas = rememberRobotSpriteAtlas()
 
+    val samurai = rememberSamuraiPictures(listOf(SamuraiPose.FOLD_ARMS.file), character == CompanionCharacter.SAMURAI)
     Canvas(modifier = modifier) {
-        if (character == CompanionCharacter.BAUMAN_BOT) {
+        if (character == CompanionCharacter.SAMURAI) {
+            drawSamurai(SamuraiFrame(x = size.width / 2, y = size.height * .96f, tall = size.height * .93f), samurai, still = true)
+        } else if (character == CompanionCharacter.BAUMAN_BOT) {
             val h = size.minDimension * 0.88f
             val soleY = size.height * 0.92f
             val pelvis = Vec2(size.width * 0.5f, soleY - CompanionRigSpec.PELVIS_FROM_SOLE_H * h)

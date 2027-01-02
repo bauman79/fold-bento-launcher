@@ -156,7 +156,7 @@ internal fun AiPage(cx: SettingsContext) {
         }
         if (v.enabled && !cx.state.companionEnabled && cx.state.blocks.none { it.type == BlockType.MORI_VOICE_CARD }) {
             Line()
-            SettingRow("화면에 말을 걸 상대가 없습니다", "대화 위젯을 추가하거나 로봇과 고양이를 켜세요", onClick = { cx.open(SettingsPage.FRIENDS) })
+            SettingRow("화면에 말을 걸 상대가 없습니다", "대화 위젯을 추가하거나 홈 화면 친구들을 켜세요", onClick = { cx.open(SettingsPage.FRIENDS) })
         }
     }
 
@@ -282,7 +282,7 @@ internal fun CommonVoicePage(cx: SettingsContext) {
             )
         }
     }
-    Note("로봇과 고양이, 그리고 목소리를 따로 정하지 않은 캐릭터가 이 목소리로 말합니다.")
+    Note("로봇 · 고양이 · 사무라이, 그리고 목소리를 따로 정하지 않은 캐릭터가 이 목소리로 말합니다.")
 }
 
 @Composable
@@ -411,7 +411,7 @@ internal fun MemoryPage(cx: SettingsContext) {
             SettingRow("더 보기", "${found.size - shown}개 남음", onClick = { shown += 50 })
         }
     }
-    Note("'함께'는 둘 다 아는 기억입니다. \"기억해 줘\"라고 한 것과 로봇 · 고양이와 나눈 대화가 들어갑니다. 폰을 바꿀 때는 비밀번호를 건 백업으로 옮기세요.")
+    Note("'함께'는 둘 다 아는 기억입니다. \"기억해 줘\"라고 한 것과 로봇 · 고양이 · 사무라이와 나눈 대화가 들어갑니다. 폰을 바꿀 때는 비밀번호를 건 백업으로 옮기세요.")
     if (mine.isNotEmpty()) SettingsCard {
         val title = when (filter) {
             MemoryFilter.ALL -> "기억 모두 지우기"
@@ -460,36 +460,41 @@ internal fun PetsPage(cx: SettingsContext) {
     val vm = cx.vm
     val colors = LocalBentoColors.current
     SettingsCard {
-        SwitchRow("로봇과 고양이", if (s.companionEnabled) "두 번 누르면 음성 대화" else "켜면 홈 화면을 돌아다닙니다", s.companionEnabled) { vm.setCompanionEnabled(it) }
+        SwitchRow("홈 화면 친구들", if (s.companionEnabled) "두 번 누르면 음성 대화" else "켜면 홈 화면을 돌아다닙니다", s.companionEnabled) { vm.setCompanionEnabled(it) }
     }
     if (!s.companionEnabled) return
     val roster = s.activeCompanionCharacters()
     val hasRobot = CompanionCharacter.BAUMAN_BOT in roster
-    val hasCats = roster.any { it != CompanionCharacter.BAUMAN_BOT }
-    val onlyCats = hasCats && !hasRobot
+    val hasCats = roster.any { it.isCat }
+    val hasSamurai = CompanionCharacter.SAMURAI in roster
+    val catClothes = hasCats && !hasRobot
+    val onlyCats = catClothes && !hasSamurai
     val all = roster.size >= CompanionCharacter.entries.size
 
     Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("누구를 부를까요 · ${roster.size}마리", color = colors.sub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Pill(if (all) "한 마리만" else "모두 부르기") { vm.toggleAllCompanionCharacters() }
+        Text("누구를 부를까요 · ${roster.size}", color = colors.sub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Pill(if (all) "하나만" else "모두 부르기") { vm.toggleAllCompanionCharacters() }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompanionCharacter.entries.forEach { ch ->
-            val on = ch in roster
-            val shape = RoundedCornerShape(16.dp)
-            Column(
-                Modifier.weight(1f).clip(shape).background(colors.sheet).border(if (on) 2.dp else 1.dp, if (on) colors.ink else colors.line, shape)
-                    .toggleable(value = on, role = Role.Checkbox) { vm.toggleCompanionCharacter(ch) }.semantics { selected = on }.padding(vertical = 10.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                CompanionPreviewThumbnail(ch, if (on) s.companionOutfit else CompanionOutfit.NATURAL, Modifier.size(50.dp, 56.dp))
-                Text(ch.label, color = colors.ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center)
+    CompanionCharacter.entries.chunked(3).forEach { line ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            line.forEach { ch ->
+                val on = ch in roster
+                val shape = RoundedCornerShape(16.dp)
+                Column(
+                    Modifier.weight(1f).clip(shape).background(colors.sheet).border(if (on) 2.dp else 1.dp, if (on) colors.ink else colors.line, shape)
+                        .toggleable(value = on, role = Role.Checkbox) { vm.toggleCompanionCharacter(ch) }.semantics { selected = on }.padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    CompanionPreviewThumbnail(ch, if (on) s.companionOutfit else CompanionOutfit.NATURAL, Modifier.size(50.dp, 56.dp))
+                    Text(ch.label, color = colors.ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center)
+                }
             }
+            repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
         }
     }
     SettingsCard {
-        val outfits = if (onlyCats) {
-            val hoodie = when (roster.first()) {
+        val outfits = if (catClothes) {
+            val hoodie = when (roster.first { it.isCat }) {
                 CompanionCharacter.CAT_BLACK -> "연보라 후드"
                 CompanionCharacter.CAT_KOSHORT -> "세이지 후드"
                 CompanionCharacter.CAT_CHEESE -> "하늘색 후드"
@@ -500,13 +505,15 @@ internal fun PetsPage(cx: SettingsContext) {
             CompanionOutfit.NATURAL to if (hasCats) "기본 · 후드" else "니트 후드", CompanionOutfit.CLASSIC_SUIT to "차콜 정장",
             CompanionOutfit.WARM_OUTING to "배낭 여행복", CompanionOutfit.YELLOW_RAINCOAT to if (hasCats) "후드 · 우비" else "노란 우비"
         )
-        val worn = if (!onlyCats && s.companionOutfit == CompanionOutfit.CHIC_HOODIE) CompanionOutfit.NATURAL else s.companionOutfit
-        SegmentRow("옷", outfits, worn, perRow = 2) { vm.setCompanionOutfit(it) }
-        Line()
+        val worn = if (!catClothes && s.companionOutfit == CompanionOutfit.CHIC_HOODIE) CompanionOutfit.NATURAL else s.companionOutfit
+        if (hasRobot || hasCats) {
+            SegmentRow("옷", outfits, worn, perRow = 2) { vm.setCompanionOutfit(it) }
+            Line()
+        }
         val sizes = listOf(Triple("작게", 56f, 48f), Triple("기본", 80f, 68f), Triple("크게", 96f, 84f), Triple("최대", 112f, 100f))
         val size = if (onlyCats) s.companionCatHeightDp else s.companionHeightDp
         SegmentRow("크기", sizes.map { it to it.first }, sizes.firstOrNull { abs(size - if (onlyCats) it.third else it.second) < 4f }) { (_, robot, cat) ->
-            if (hasRobot) vm.setCompanionHeightDp(robot)
+            if (hasRobot || hasSamurai) vm.setCompanionHeightDp(robot)
             if (hasCats) vm.setCompanionCatHeightDp(cat)
         }
         Line()

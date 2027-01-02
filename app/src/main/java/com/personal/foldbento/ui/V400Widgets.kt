@@ -1,5 +1,7 @@
 package com.personal.foldbento.ui
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.LocalTextStyle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -311,12 +313,9 @@ fun MarketTickerCard(
                                 fontSize = 14.sp,
                                 maxLines = 1
                             )
-                            Text(
-                                text = if (q != null) "${q.formattedPrice}${q.unit}" else "--",
-                                color = colors.darkCardFg,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                            RollText(
+                                if (q != null) "${q.formattedPrice}${q.unit}" else "--", colors.darkCardFg,
+                                LocalTextStyle.current.merge(TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
                             )
                         }
                     }

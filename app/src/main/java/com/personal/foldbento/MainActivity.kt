@@ -617,12 +617,14 @@ private fun DashboardBlock.scrollFloorDp(): Int? = when {
         calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE -> 360
     type == BlockType.TODO_CARD -> 260
     type == BlockType.PHOTO_GALLERY -> 125
+    type == BlockType.SCENERY_CARD -> 240
     else -> null
 }
 
 /** How many dp a card can gain before it looks empty. */
 private fun DashboardBlock.growLimitDp(): Int = if (isCollapsed()) 0 else when (type) {
     BlockType.PHOTO_GALLERY -> 260
+    BlockType.SCENERY_CARD -> 140
     BlockType.CALENDAR_CARD -> if (
         calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.LARGE_SCHEDULE ||
         calendarDisplayStyle == com.personal.foldbento.model.CalendarDisplayStyle.MONTH_GRID
@@ -640,6 +642,7 @@ private fun PackedRow.preferredMinDp(): Int {
     return blocks().maxOfOrNull { b ->
         when (b.type) {
             BlockType.PHOTO_GALLERY, BlockType.SYSTEM_WIDGET -> b.heightDp.coerceIn(110, 520)
+            BlockType.SCENERY_CARD -> com.personal.foldbento.scenery.sceneryHeightDp(b.heightDp, b.widthSpan == 1)
             else -> 0
         }
     } ?: 0
@@ -1224,11 +1227,7 @@ private fun LauncherRootScreen(
                                         hasMediaPermission = hasMediaPermission,
                                         hasLocationPermission = hasLocationPermission,
                                         todos = state.todos,
-                                        weatherSnapshot = if (blk.weatherUseCurrentLocation) {
-                                            weatherMap[com.personal.foldbento.data.WeatherRepository.CURRENT_LOCATION_KEY]
-                                        } else {
-                                            weatherMap[blk.weatherCity.ifBlank { "서울" }]
-                                        },
+                                        weatherSnapshot = weatherMap[blk.weatherKey],
                                         randomPhotoUri = deviceRandomPhotos[blk.id],
                                         pickedPhotoIndex = pickedPhotoIndices[blk.id] ?: 0,
                                         widgetHostManager = viewModel.widgetHostManager,
@@ -2210,7 +2209,7 @@ private fun LauncherRootScreen(
                     )
                     if (type in listOf(
                             BlockType.APP_FOLDER, BlockType.PINNED_APPS,
-                            BlockType.CUSTOM_TITLE, BlockType.WEATHER_CARD,
+                            BlockType.CUSTOM_TITLE, BlockType.WEATHER_CARD, BlockType.SCENERY_CARD,
                             BlockType.DDAY_CARD, BlockType.MEMO_CARD,
                             BlockType.HABIT_TRACKER, BlockType.WEB_SHORTCUT,
                             BlockType.CLIPBOARD_SNIPPETS,

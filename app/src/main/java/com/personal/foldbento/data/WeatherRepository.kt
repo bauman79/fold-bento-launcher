@@ -30,8 +30,24 @@ data class WeatherSnapshot(
     val weatherCode: Int = 0,
     val conditionKr: String = "맑음",
     val conditionTech: String = "CLEAR",
-    val loaded: Boolean = false
+    val loaded: Boolean = false,
+    val windKmh: Float = 6f,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
+    val elevation: Float = 0f,
+    /** Seconds between the clock there and UTC; null while unknown. */
+    val utcOffsetSec: Int? = null,
+    /** Today's sunrise and sunset there, in hours. */
+    val sunrise: Float = 6.5f,
+    val sunset: Float = 18.5f,
+    /** From midnight today, there. Empty while unknown. */
+    val hours: List<HourWeather> = emptyList()
 )
+
+data class HourWeather(val tempC: Float, val code: Int, val windKmh: Float, val snowCm: Float)
+
+/** A place found by name. */
+data class FoundPlace(val name: String, val area: String, val lat: Double, val lon: Double)
 
 data class CityPreset(
     val nameKr: String,
@@ -58,6 +74,19 @@ class WeatherRepository {
 
     companion object {
         const val CURRENT_LOCATION_KEY = "__CURRENT_LOCATION__"
+        fun mapWeatherCode(code: Int): Pair<String, String> = when (code) {
+            0 -> "맑음" to "CLEAR"
+            1, 2 -> "대체로 맑음" to "PARTLY"
+            3 -> "흐림" to "CLOUDY"
+            45, 48 -> "안개" to "FOG"
+            51, 53, 55, 56, 57 -> "이슬비" to "DRIZZLE"
+            61, 63, 65, 66, 67, 80, 81, 82 -> "비" to "RAIN"
+            71, 73, 75, 77, 85, 86 -> "눈" to "SNOW"
+            95, 96, 99 -> "뇌우" to "STORM"
+            else -> "맑음" to "CLEAR"
+        }
+
+        fun conditionOf(code: Int): String = mapWeatherCode(code).first
     }
 
     private val cache = ConcurrentHashMap<String, Pair<Long, WeatherSnapshot>>()
@@ -198,7 +227,11 @@ class WeatherRepository {
             it.nameKr.equals(clean, ignoreCase = true) || it.code.equals(clean, ignoreCase = true)
         }
 
-        val coords = if (preset != null) {
+        // "name@lat,lon": a place picked from a search, where the name alone may mean several.
+        val spot = clean.substringAfter('@', "").split(',').mapNotNull { it.toDoubleOrNull() }
+        val coords = if (spot.size == 2) {
+            Triple(clean.substringBefore('@'), spot[0], spot[1])
+        } else if (preset != null) {
             Triple(preset.nameKr, preset.lat, preset.lon)
         } else {
             geocodeCity(clean) ?: Triple("서울", 37.5665, 126.9780)
@@ -226,7 +259,8 @@ class WeatherRepository {
         return runCatching {
             val apiUrl =
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                    "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"
+                    "&current=temperature_2m,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,wind_speed_10m,snow_depth" +
+                    "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=2"
             val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
@@ -238,6 +272,13 @@ class WeatherRepository {
                 conn.disconnect()
             }
 
+            parseForecast(body, displayName, lat, lon)
+        }.getOrElse {
+            fallback ?: WeatherSnapshot(cityName = displayName, loaded = false)
+        }
+    }
+
+    internal fun parseForecast(body: String, displayName: String, lat: Double, lon: Double): WeatherSnapshot {
             val root = JSONObject(body)
             val current = root.getJSONObject("current")
             val daily = root.getJSONObject("daily")
@@ -249,7 +290,22 @@ class WeatherRepository {
             val low = Math.round(minArr.getDouble(0)).toInt()
             val (kr, tech) = mapWeatherCode(code)
 
-            WeatherSnapshot(
+            fun hourOf(key: String, other: Float) = daily.optJSONArray(key)?.optString(0)?.substringAfter('T', "")?.split(':')
+                ?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size >= 2 }?.let { it[0] + it[1] / 60f } ?: other
+            val hourly = root.optJSONObject("hourly")
+            val temps = hourly?.optJSONArray("temperature_2m")
+            fun number(key: String, i: Int) = hourly?.optJSONArray(key)?.optDouble(i, 0.0)?.takeIf { it.isFinite() }?.toFloat() ?: 0f
+            val hours = (0 until (temps?.length() ?: 0)).map { i ->
+                // Snow lies in metres there.
+                HourWeather(number("temperature_2m", i), number("weather_code", i).toInt(), number("wind_speed_10m", i), number("snow_depth", i) * 100)
+            }
+
+            return WeatherSnapshot(
+                windKmh = current.optDouble("wind_speed_10m", 6.0).toFloat(),
+                lat = lat, lon = lon,
+                elevation = root.optDouble("elevation", 0.0).takeIf { it.isFinite() }?.toFloat() ?: 0f,
+                utcOffsetSec = if (root.has("utc_offset_seconds")) root.getInt("utc_offset_seconds") else null,
+                sunrise = hourOf("sunrise", 6.5f), sunset = hourOf("sunset", 18.5f), hours = hours,
                 cityName = displayName,
                 tempC = temp,
                 highC = high,
@@ -259,9 +315,17 @@ class WeatherRepository {
                 conditionTech = tech,
                 loaded = true
             )
-        }.getOrElse {
-            fallback ?: WeatherSnapshot(cityName = displayName, loaded = false)
-        }
+    }
+
+    /** Places with that name, best first. Empty when none is found; an [java.io.IOException] when offline. */
+    suspend fun searchPlaces(query: String): List<FoundPlace> = withContext(Dispatchers.IO) {
+        val conn = (URL("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(query.trim(), "UTF-8")}&count=6&language=ko&format=json").openConnection() as HttpURLConnection)
+            .apply { connectTimeout = 5000; readTimeout = 5000 }
+        val body = try { conn.inputStream.bufferedReader().use { it.readText() } } finally { conn.disconnect() }
+        val found = JSONObject(body).optJSONArray("results") ?: return@withContext emptyList()
+        (0 until found.length()).map { found.getJSONObject(it) }.map {
+            FoundPlace(it.optString("name"), listOf(it.optString("country"), it.optString("admin1")).filter(String::isNotBlank).distinct().joinToString(" "), it.getDouble("latitude"), it.getDouble("longitude"))
+        }.distinctBy { it.name to it.area }
     }
 
     private fun geocodeCity(query: String): Triple<String, Double, Double>? {
@@ -282,18 +346,6 @@ class WeatherRepository {
             val first = results.getJSONObject(0)
             Triple(first.optString("name", query), first.getDouble("latitude"), first.getDouble("longitude"))
         }.getOrNull()
-    }
-
-    private fun mapWeatherCode(code: Int): Pair<String, String> = when (code) {
-        0 -> "맑음" to "CLEAR"
-        1, 2 -> "대체로 맑음" to "PARTLY"
-        3 -> "흐림" to "CLOUDY"
-        45, 48 -> "안개" to "FOG"
-        51, 53, 55, 56, 57 -> "이슬비" to "DRIZZLE"
-        61, 63, 65, 66, 67, 80, 81, 82 -> "비" to "RAIN"
-        71, 73, 75, 77, 85, 86 -> "눈" to "SNOW"
-        95, 96, 99 -> "뇌우" to "STORM"
-        else -> "맑음" to "CLEAR"
     }
 
     fun detectDefaultWeatherPackage(installedPackages: Set<String>): String {

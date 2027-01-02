@@ -78,7 +78,8 @@ enum class BlockType {
     MORI_VOICE_CARD,
     CLIPBOARD_SNIPPETS,
     MARKET_TICKER,
-    VOICE_MEMO_CARD
+    VOICE_MEMO_CARD,
+    SCENERY_CARD
 }
 
 @Serializable
@@ -302,6 +303,9 @@ data class DashboardBlock(
     val weatherCity: String = "서울",
     val weatherUseCurrentLocation: Boolean = false,
     val weatherAppPackage: String = "",
+    /** "lat,lon" of [weatherCity] when it was picked from a search; blank means the name is enough. */
+    val weatherSpot: String = "",
+    val scenery: com.personal.foldbento.scenery.Scenery = com.personal.foldbento.scenery.Scenery.AUTO,
     val weatherDisplayStyle: WeatherDisplayStyle = WeatherDisplayStyle.THERMAL_CARD,
     val mediaAppPackage: String = "",
     val mediaDisplayStyle: MediaDisplayStyle = MediaDisplayStyle.DECK_CARD,
@@ -404,6 +408,14 @@ data class DashboardBlock(
             else -> point == WidgetPoint.COLOR
         }
 
+    /** What the weather of this widget is stored under. */
+    val weatherKey: String
+        get() = when {
+            weatherUseCurrentLocation -> com.personal.foldbento.data.WeatherRepository.CURRENT_LOCATION_KEY
+            weatherSpot.isNotBlank() -> "${weatherCity.ifBlank { "서울" }}@$weatherSpot"
+            else -> weatherCity.ifBlank { "서울" }
+        }
+
     /** Only widgets that are opened when needed can be folded. */
     fun isCollapsed(): Boolean = collapsed && type.canCollapse
 
@@ -463,7 +475,10 @@ enum class CompanionCharacter(val label: String, val subtitle: String) {
     BAUMAN_BOT("바우만 봇", "시그니처 미니 로봇"),
     CAT_BLACK("검둥이", "황금빛 눈 검은 고양이"),
     CAT_KOSHORT("코숏", "고등어 줄무늬 태비"),
-    CAT_CHEESE("노랭이", "황색·흰색 치즈 얼룩")
+    CAT_CHEESE("노랭이", "황색·흰색 치즈 얼룩"),
+    SAMURAI("사무라이", "사슴뿔 삿갓의 검객");
+
+    val isCat: Boolean get() = this == CAT_BLACK || this == CAT_KOSHORT || this == CAT_CHEESE
 }
 
 @Serializable

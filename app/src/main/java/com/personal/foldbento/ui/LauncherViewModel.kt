@@ -512,10 +512,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Weather shown in simple mode: the place of the first weather widget, else here, else Seoul. */
     fun simpleWeatherKey(): String {
-        val block = _state.value.blocks.firstOrNull { it.type == BlockType.WEATHER_CARD }
+        val block = _state.value.blocks.let { all -> all.firstOrNull { it.type == BlockType.WEATHER_CARD } ?: all.firstOrNull { it.type == BlockType.SCENERY_CARD } }
         val here = WeatherRepository.CURRENT_LOCATION_KEY
         return when {
-            block != null && !block.weatherUseCurrentLocation -> block.weatherCity.ifBlank { "서울" }
+            block != null && !block.weatherUseCurrentLocation -> block.weatherKey
             weatherRepo.hasLocationPermission(getApplication()) -> here
             else -> "서울"
         }
@@ -725,13 +725,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshAllWeatherBlocks(forceCurrentLocation: Boolean = false) {
-        val weatherBlocks = _state.value.blocks.filter { it.type == BlockType.WEATHER_CARD }
+        val weatherBlocks = _state.value.blocks.filter { it.type == BlockType.WEATHER_CARD || it.type == BlockType.SCENERY_CARD }
         if (weatherBlocks.any { it.weatherUseCurrentLocation }) {
             refreshCurrentLocationWeather(force = forceCurrentLocation)
         }
         val cities = weatherBlocks
             .filterNot { it.weatherUseCurrentLocation }
-            .map { it.weatherCity.ifBlank { "서울" } }
+            .map { it.weatherKey }
             .distinct()
         cities.forEach { refreshWeatherForCity(it) }
         if (_state.value.simpleMode.enabled) {
@@ -823,7 +823,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             base.copy(blocks = it.blocks + listOfNotNull(created, extraMirror))
         }
         if (type == BlockType.PHOTO_GALLERY) shuffleGalleryBlock(created.id)
-        if (type == BlockType.WEATHER_CARD) refreshWeatherForCity(created.weatherCity)
+        if (type == BlockType.WEATHER_CARD || type == BlockType.SCENERY_CARD) refreshWeatherForCity(created.weatherKey)
         return created
     }
 
@@ -882,6 +882,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 title = "WTH // SEOUL",
                 weatherCity = "서울",
                 weatherAppPackage = weatherRepo.detectDefaultWeatherPackage(pkgSet)
+            )
+            BlockType.SCENERY_CARD -> DashboardBlock(
+                id = UUID.randomUUID().toString(),
+                foldMode = foldMode,
+                tabId = tabId,
+                column = targetCol,
+                order = nextOrder,
+                widthSpan = 2,
+                type = type,
+                weatherCity = "서울",
+                weatherAppPackage = weatherRepo.detectDefaultWeatherPackage(pkgSet),
+                heightDp = 340
             )
             BlockType.MEDIA_PLAYER -> DashboardBlock(
                 id = UUID.randomUUID().toString(),
