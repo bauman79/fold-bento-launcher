@@ -132,7 +132,7 @@ fun MoriCameraOverlay(camera: MoriCameraUi, providerName: String, cardVisible: B
             if (hint.isNotBlank()) {
                 Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Glass).padding(horizontal = 10.dp, vertical = 5.dp)) { Label(hint) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 CameraFacing.entries.forEach { f ->
                     Pill(f.labelKr, highlighted = facing == f || camera.state.proposal == f) { tap(f) }
                 }
@@ -161,9 +161,9 @@ fun MoriCameraOverlay(camera: MoriCameraUi, providerName: String, cardVisible: B
 private fun Pill(text: String, highlighted: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(CircleShape).background(if (highlighted) Color(0xE63B82F6) else Glass).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) { Label(text) }
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) { Label(text, 1) }
 }
 
 @Composable
-private fun Label(text: String) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+private fun Label(text: String, lines: Int = 2) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = lines, softWrap = lines > 1)

@@ -33,6 +33,7 @@ data class VoiceSessionConfig(
     val deviceControlToolEnabled: Boolean = true,
     val webSearchEnabled: Boolean = false,
     val memoryToolEnabled: Boolean = true,
+    val sharedToolEnabled: Boolean = false,
     val cameraToolEnabled: Boolean = false
 )
 
@@ -519,6 +520,14 @@ class GeminiLiveClient(
                         .put("parameters", VoiceToolSchemas.memoryParametersJson())
                 )
             }
+            if (config.sharedToolEnabled) {
+                fnDecls.put(
+                    JSONObject()
+                        .put("name", SharedContent.TOOL_NAME)
+                        .put("description", SharedContent.TOOL_DESCRIPTION)
+                        .put("parameters", SharedContent.parametersJson())
+                )
+            }
             if (config.cameraToolEnabled) {
                 fnDecls.put(
                     JSONObject()
@@ -874,6 +883,15 @@ class OpenAiRealtimeClient(
                         .put("name", BaseConversationMemoryStore.TOOL_NAME)
                         .put("description", VoiceToolSchemas.MEMORY_DESCRIPTION)
                         .put("parameters", VoiceToolSchemas.memoryParametersJson())
+                )
+            }
+            if (config.sharedToolEnabled) {
+                toolsArr.put(
+                    JSONObject()
+                        .put("type", "function")
+                        .put("name", SharedContent.TOOL_NAME)
+                        .put("description", SharedContent.TOOL_DESCRIPTION)
+                        .put("parameters", SharedContent.parametersJson())
                 )
             }
             if (config.cameraToolEnabled) {

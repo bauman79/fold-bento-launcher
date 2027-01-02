@@ -127,9 +127,9 @@ internal fun VoiceNoticeBar(
 }
 
 @Composable
-private fun NoticeButton(text: String, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) = Box(
+internal fun NoticeButton(text: String, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit, side: Int = 16) = Box(
     modifier.clip(RoundedCornerShape(12.dp)).background(bg).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        .heightIn(min = 48.dp).padding(horizontal = side.dp),
     contentAlignment = Alignment.Center
 ) {
     Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)

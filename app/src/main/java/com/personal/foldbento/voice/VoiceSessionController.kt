@@ -34,6 +34,8 @@ class VoiceSessionController(
     private val localSpeechRecognizer: AndroidKoreanSpeechRecognizer? = null,
     private val memoryStore: ConversationMemoryRepository? = null,
     private val lookCamera: LookCamera? = null,
+    /** Answers the assistant's second look at what the user shared. */
+    private val sharedLook: ((JSONObject) -> String)? = null,
     private val webSearchRunner: (String, String) -> WebSearchResult = { apiKey, query ->
         OpenAiWebSearchRunner.search(apiKey, query)
     },
@@ -276,11 +278,13 @@ class VoiceSessionController(
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
         avatarPersona: Boolean = false,
-        character: AvatarCharacter = AvatarCharacter.MORI
+        character: AvatarCharacter = AvatarCharacter.MORI,
+        sharedClause: String = "",
+        kickoff: String = ""
     ): Boolean {
         synchronized(sessionLock) {
             if (_uiState.value.sessionState.isActive) return false
-            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona, character)
+            return startSessionInternal(settings, characterName, tonePreset, personalityNote, avatarPersona, character, sharedClause, kickoff)
         }
     }
 
@@ -290,7 +294,9 @@ class VoiceSessionController(
         tonePreset: VoiceTonePreset = VoiceTonePreset.WARM_POLITE,
         personalityNote: String = "",
         avatarPersona: Boolean = false,
-        character: AvatarCharacter = AvatarCharacter.MORI
+        character: AvatarCharacter = AvatarCharacter.MORI,
+        sharedClause: String = "",
+        kickoff: String = ""
     ): Boolean {
         if (!settings.enabled) return false
         val provider = settings.provider
@@ -337,6 +343,8 @@ class VoiceSessionController(
         turnSeq.incrementAndGet()
         activeSettings = settings
         activeApiKey = apiKey
+        firstWords = kickoff
+        sharedActive = sharedClause.isNotBlank()
         resetAvatar(avatarPersona)
         audioEngine.setOutputGain(settings.outputGain)
         scheduleEngine.resetSessionMemory()
@@ -372,6 +380,7 @@ class VoiceSessionController(
                 } else null
                 AvatarPersona.situation(now, last)
             } else "",
+            sharedClause = sharedClause,
             cameraEnabled = avatarPersona && settings.cameraLookEnabled && lookCamera != null
         )
         val config = VoiceSessionConfig(
@@ -386,6 +395,7 @@ class VoiceSessionController(
             deviceControlToolEnabled = deviceControlEngine != null,
             webSearchEnabled = settings.webSearchEnabled,
             memoryToolEnabled = settings.conversationMemoryEnabled && memoryStore != null,
+            sharedToolEnabled = sharedActive && sharedLook != null,
             cameraToolEnabled = avatarPersona && settings.cameraLookEnabled && lookCamera != null
         )
 
@@ -402,6 +412,19 @@ class VoiceSessionController(
         startConnectTimeout(sid)
         startMaxSessionTimer(sid, settings.maxSessionSec)
         client.connect(sid, apiKey, config, this)
+        return true
+    }
+
+    @Volatile private var firstWords: String = ""
+    @Volatile private var sharedActive: Boolean = false
+
+    /** Tells the assistant something from the app during a talk. False when no talk is ready for it. */
+    fun tell(text: String): Boolean {
+        val client = activeClient?.takeIf { sharedActive } ?: return false
+        if (!_uiState.value.sessionState.isActive || _uiState.value.sessionState == VoiceSessionState.CONNECTING) return false
+        idleTimeoutJob?.cancel()
+        client.sendText(text)
+        resetIdleTimer(sessionSeq.get())
         return true
     }
 
@@ -676,6 +699,8 @@ class VoiceSessionController(
             isMicLive = true,
             subtitleText = "말씀해 주세요..."
         )
+        if (firstWords.isNotBlank()) activeClient?.sendText(firstWords)
+        firstWords = ""
         resetIdleTimer(sessionId)
     }
 
@@ -723,6 +748,7 @@ class VoiceSessionController(
         if (activeSettings.provider != VoiceProvider.OPENAI_REALTIME) onUserSpokeAgain()
         if (currentUserTranscript.isNotEmpty()) currentUserTranscript.append(" ")
         currentUserTranscript.append(text.trim())
+        _uiState.update { it.copy(userText = currentUserTranscript.toString().take(160)) }
 
         val intent = spokenCameraIntent()
         // Once per spoken request: later fragments of the sentence must not undo the user's tap.
@@ -968,6 +994,16 @@ class VoiceSessionController(
                 }
             }
 
+            SharedContent.TOOL_NAME -> {
+                val look = sharedLook
+                _uiState.value = _uiState.value.copy(sessionState = VoiceSessionState.SEARCHING, subtitleText = "다시 보는 중...")
+                idleTimeoutJob?.cancel()
+                scope.launch(ioDispatcher) {
+                    val result = look?.invoke(runCatching { JSONObject(argumentsJson) }.getOrNull() ?: JSONObject()) ?: """{"status":"unavailable"}"""
+                    if (sessionId == sessionSeq.get()) activeClient?.sendToolResult(callId, toolName, result, true)
+                }
+            }
+
             OpenAiWebSearchRunner.TOOL_NAME -> {
                 if (!activeSettings.webSearchEnabled) {
                     activeClient?.sendToolResult(
@@ -1185,7 +1221,7 @@ class VoiceSessionController(
         idleTimeoutJob?.cancel()
         val baseMs = (activeSettings.idleTimeoutSec.coerceIn(5, 120)) * 1000L
         // Looking at something together has long pauses. The camera closes with the talk.
-        val timeoutMs = if (_cameraState.value.facing != null) maxOf(baseMs, CAMERA_IDLE_MS) else baseMs
+        val timeoutMs = if (_cameraState.value.facing != null || sharedActive) maxOf(baseMs, CAMERA_IDLE_MS) else baseMs
         idleTimeoutJob = scope.launch {
             delay(timeoutMs)
             if (sessionId == sessionSeq.get() && _uiState.value.sessionState == VoiceSessionState.LISTENING) {

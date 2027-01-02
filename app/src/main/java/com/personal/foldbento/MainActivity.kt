@@ -288,6 +288,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) intent?.let { takeShared(it) }
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
 
@@ -457,11 +458,25 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses.intValue++
+        takeShared(intent)
+    }
+
+    private fun takeShared(intent: Intent) {
+        if (!intent.getBooleanExtra(ShareActivity.EXTRA_SHARED, false)) return
+        intent.removeExtra(ShareActivity.EXTRA_SHARED)
+        viewModel.receiveShared(
+            text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(),
+            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty(),
+            uri = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java),
+            mime = intent.getStringExtra(ShareActivity.EXTRA_MIME).orEmpty(),
+            doyun = intent.getBooleanExtra(ShareActivity.EXTRA_DOYUN, false)
+        )
     }
 
     override fun onResume() {
         super.onResume()
         isHomeResumed.value = true
+        viewModel.homeInFront.value = true
         currentFocus?.clearFocus()
         runCatching {
             val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -471,6 +486,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         isHomeResumed.value = false
+        viewModel.homeInFront.value = false
         viewModel.lookWithCamera(null) // never keep looking once the home screen is not in front
         super.onPause()
     }
@@ -862,7 +878,22 @@ private fun LauncherRootScreen(
 
     val voicePreview by viewModel.voicePreview.collectAsState()
     val voiceNotice by viewModel.voiceNotice.collectAsState()
-    val noticeBar: @Composable (Modifier) -> Unit = { modifier ->
+    val sharedCard by viewModel.sharedCard.collectAsState()
+    val noticeBar: @Composable (Modifier) -> Unit = { modifier -> Column(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        sharedCard?.let { card ->
+            com.personal.foldbento.ui.SharedCardBar(
+                card = card,
+                talking = voiceUi.sessionState.isActive,
+                homeInFront = isHomeResumed,
+                userWords = voiceUi.userText,
+                avatarWords = if (voiceUi.sessionState == com.personal.foldbento.voice.VoiceSessionState.SPEAKING) voiceUi.subtitleText else "",
+                onSeen = viewModel::watchedShared,
+                onTalk = viewModel::talkAboutShared,
+                onRetry = viewModel::retryShared,
+                onOpen = viewModel::openShared,
+                onClose = { viewModel.closeShared() }
+            )
+        }
         voiceNotice?.let { notice ->
             com.personal.foldbento.ui.VoiceNoticeBar(
                 notice = notice,
@@ -874,11 +905,10 @@ private fun LauncherRootScreen(
                     viewModel.dismissVoiceNotice(notice.id)
                     viewModel.openMusicSearch(notice.lines.first(), notice.title)
                 },
-                onDismiss = { viewModel.dismissVoiceNotice(notice.id) },
-                modifier = modifier
+                onDismiss = { viewModel.dismissVoiceNotice(notice.id) }
             )
         }
-    }
+    } }
     val simple = state.simpleMode
     var pickingSimple by remember { mutableStateOf(false) }
     if (simple.enabled || pickingSimple) {

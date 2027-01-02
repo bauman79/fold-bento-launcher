@@ -15,6 +15,14 @@ import com.personal.foldbento.voice.TodoEdit
 import com.personal.foldbento.voice.VoiceNotice
 import com.personal.foldbento.voice.WidgetCommands
 import com.personal.foldbento.voice.WidgetEdit
+import com.personal.foldbento.voice.SharedCard
+import com.personal.foldbento.voice.SharedContent
+import com.personal.foldbento.voice.SharedItem
+import com.personal.foldbento.voice.SharedKind
+import com.personal.foldbento.voice.SharedReadException
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import com.personal.foldbento.voice.AvatarProfile
 import com.personal.foldbento.voice.avatarProfile
 import com.personal.foldbento.voice.withAvatarProfile
@@ -192,6 +200,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         localLlmRunner = localLlmRunner,
         localSpeechRecognizer = localSpeechRecognizer,
         memoryStore = conversationMemoryStore,
+        sharedLook = { lookAgain(it) },
         lookCamera = lookCamera
     )
 
@@ -1768,6 +1777,267 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
         voiceOwnedByMori = started
         return started
+    }
+
+    // ===== Looking at something together: what another app shared =====
+
+    private val sharedReader = com.personal.foldbento.voice.SharedContentReader()
+    private val _sharedCard = MutableStateFlow<SharedCard?>(null)
+    val sharedCard: StateFlow<SharedCard?> = _sharedCard.asStateFlow()
+    val homeInFront = MutableStateFlow(false)
+    private val sharedSeq = java.util.concurrent.atomic.AtomicLong()
+    private val sharedLock = kotlinx.coroutines.sync.Mutex()
+    private var sharedJob: kotlinx.coroutines.Job? = null
+    private var sharedWith = AvatarCharacter.MORI
+    @Volatile private var sharedNotes = ""
+    @Volatile private var sharedParts: List<org.json.JSONObject> = emptyList()
+    @Volatile private var sharedUpload: com.personal.foldbento.voice.SharedContentReader.Upload? = null
+    private var sharedUri: Uri? = null
+    private var sharedMime = ""
+
+    private fun geminiKey() = voiceKeyVault.getKey(com.personal.foldbento.voice.VoiceProvider.GEMINI_LIVE).orEmpty()
+
+    private fun updateShared(id: Long, change: (SharedCard) -> SharedCard) = _sharedCard.update { if (it?.id == id) change(it) else it }
+
+    fun receiveShared(text: String, subject: String, uri: Uri?, mime: String, doyun: Boolean) {
+        val item = when {
+            uri != null && mime.startsWith("image/") -> SharedItem(SharedKind.IMAGE, title = "공유한 화면")
+            uri != null && mime.startsWith("audio/") -> SharedItem(SharedKind.MUSIC, title = subject.ifBlank { "공유한 노래" })
+            else -> SharedContent.parseText(text, subject.trim())
+        }
+        if (item == null) return showToast("볼 수 있는 링크나 사진, 음악이 아니에요")
+        closeShared()
+        sharedWith = if (doyun) AvatarCharacter.DOYUN else AvatarCharacter.MORI
+        sharedUri = uri
+        sharedMime = mime
+        val host = item.url.substringAfter("://", "").substringBefore("/").removePrefix("www.")
+        val card = SharedCard(
+            sharedSeq.incrementAndGet(), item, item.title.ifBlank { if (item.kind == SharedKind.VIDEO) "유튜브 영상" else host }, if (item.kind == SharedKind.VIDEO) "유튜브" else host,
+            if (item.kind == SharedKind.VIDEO) SharedCard.Stage.ASK else SharedCard.Stage.READING
+        )
+        _sharedCard.value = card
+        if (item.kind != SharedKind.VIDEO) return readShared(card.id)
+        val naming = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val title = sharedReader.videoTitle(item.url)
+            if (title.isNotBlank()) updateShared(card.id) { it.copy(title = title) }
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val thumb = sharedReader.picture("https://i.ytimg.com/vi/${item.url.takeLast(11)}/mqdefault.jpg")
+            updateShared(card.id) { it.copy(thumb = thumb) }
+            val length = sharedReader.videoLength(item.url)
+            updateShared(card.id) { it.copy(lengthSec = length) }
+        }
+        sharedJob = viewModelScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(2_500L) { naming.join() }
+            talkIfHome(card.id)
+        }
+    }
+
+    private fun readShared(id: Long) {
+        updateShared(id) { it.copy(stage = SharedCard.Stage.READING, message = "") }
+        sharedJob?.cancel()
+        sharedReader.cancel()
+        sharedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = lookAtShared(id)
+            if (ok || _sharedCard.value?.item?.kind == SharedKind.PAGE || voiceSessionController.uiState.value.sessionState.isActive) talkIfHome(id)
+        }
+    }
+
+    /** Reads, or reads again after the user watched further. The card tells how it went. */
+    private suspend fun lookAtShared(id: Long): Boolean = sharedLock.withLock {
+        // Watching past the end is the whole video.
+        updateShared(id) { c -> c.copy(stage = SharedCard.Stage.READING, seenMinutes = c.seenMinutes?.takeUnless { c.lengthSec in 1..it * 60 }) }
+        val card = _sharedCard.value?.takeIf { it.id == id } ?: return false
+        runCatching {
+            val item = card.item
+            if (item.kind == SharedKind.PAGE || item.kind == SharedKind.TEXT) {
+                if (item.text.isNotBlank()) return@runCatching item.text
+                val page = sharedReader.page(item.url)
+                updateShared(id) { it.copy(title = page.title.ifBlank { it.title }, source = page.site.ifBlank { it.source }) }
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    if (page.image.startsWith("http")) sharedReader.picture(page.image)?.let { p -> updateShared(id) { it.copy(thumb = p) } }
+                }
+                return@runCatching page.text.take(SharedContent.MAX_TEXT) + if (page.text.length > SharedContent.MAX_TEXT) "\n(글이 길어 앞부분만 읽었다. 뒷부분은 모른다.)" else ""
+            }
+            val key = geminiKey().ifBlank { throw SharedReadException("음성 AI 설정에서 제미나이 API 키를 넣어야 볼 수 있어요.") }
+            when {
+                item.kind == SharedKind.VIDEO -> sharedParts = listOf(sharedReader.videoPart(item.url, card.seenMinutes))
+                sharedParts.isNotEmpty() -> Unit
+                item.kind == SharedKind.IMAGE -> loadSharedImage(id)
+                else -> loadSharedMusic(id, key)
+            }
+            val title = _sharedCard.value?.takeIf { it.id == id }?.title ?: throw kotlinx.coroutines.CancellationException()
+            sharedReader.ask(key, item.kind, sharedParts, SharedContent.notesPrompt(item, title, card.seenMinutes, ""))
+        }.onSuccess { notes ->
+            if (_sharedCard.value?.id != id) return false
+            sharedNotes = notes
+            updateShared(id) { it.copy(stage = SharedCard.Stage.READY, message = "") }
+        }.onFailure { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            val say = (e as? SharedReadException)?.message ?: if (e is java.io.IOException) "인터넷 연결을 확인해 주세요." else "내용을 읽지 못했어요."
+            updateShared(id) { it.copy(stage = SharedCard.Stage.FAILED, message = say) }
+        }.isSuccess
+    }
+
+    private fun loadSharedImage(id: Long) {
+        val uri = sharedUri ?: throw SharedReadException("사진을 열 수 없어요.")
+        val image = runCatching {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getApplication<Application>().contentResolver, uri)) { d, info, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize((info.size.width / 1080).coerceAtLeast(1))
+            }
+        }.getOrNull() ?: throw SharedReadException("사진을 열 수 없어요.")
+        sharedParts = sharedReader.imageParts(image)
+        val side = minOf(image.width, image.height)
+        updateShared(id) { it.copy(thumb = android.graphics.Bitmap.createScaledBitmap(android.graphics.Bitmap.createBitmap(image, 0, 0, side, side * 3 / 4), 288, 216, true)) }
+    }
+
+    private fun loadSharedMusic(id: Long, key: String) {
+        val app = getApplication<Application>()
+        val uri = sharedUri ?: throw SharedReadException("음악 파일을 열 수 없어요.")
+        val file = java.io.File.createTempFile("shared", null, app.cacheDir)
+        try {
+            runCatching {
+                app.contentResolver.openInputStream(uri)!!.use { from ->
+                    file.outputStream().use { to ->
+                        val buffer = ByteArray(65_536)
+                        var total = 0L
+                        while (true) {
+                            val n = from.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > 200_000_000L) throw SharedReadException("음악 파일이 너무 커요.")
+                            to.write(buffer, 0, n)
+                        }
+                    }
+                }
+            }.onFailure { throw it as? SharedReadException ?: SharedReadException("음악 파일을 열 수 없어요. 휴대폰에 저장된 곡인지 확인해 주세요.") }
+            runCatching {
+                val tags = android.media.MediaMetadataRetriever()
+                try {
+                    tags.setDataSource(file.path)
+                    val title = tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+                    val artist = tags.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+                    val cover = tags.embeddedPicture?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        ?.let { android.graphics.Bitmap.createScaledBitmap(it, 288, 288, true) }
+                    updateShared(id) { it.copy(title = title.ifBlank { it.title }, source = artist, thumb = cover) }
+                } finally {
+                    tags.release()
+                }
+            }
+            val upload = sharedReader.upload(key, file, sharedMime)
+            if (_sharedCard.value?.id != id) {
+                sharedReader.delete(key, upload)
+                throw kotlinx.coroutines.CancellationException()
+            }
+            sharedUpload = upload
+            sharedParts = listOf(upload.part)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private suspend fun talkIfHome(id: Long) {
+        // The home screen is still coming to the front when something has just been shared.
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { homeInFront.first { it } } ?: return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { if (_sharedCard.value?.id == id) talkAboutShared() }
+    }
+
+    fun talkAboutShared() {
+        val card = _sharedCard.value ?: return
+        if (voiceSessionController.tell(SharedContent.update(card, sharedNotes))) return
+        val st = _state.value
+        if (!st.voiceSettings.enabled) return showToast("AI 음성 대화가 꺼져 있습니다. 설정에서 켜주세요.")
+        if (!voiceAudioEngine.hasRecordPermission()) return showToast("마이크 권한이 필요합니다. 음성 설정에서 허용해 주세요.")
+        val block = st.blocks.firstOrNull { it.type == BlockType.MORI_VOICE_CARD && it.moriCharacter == sharedWith }
+        var settings = resolveEffectiveMoriVoiceSettings(st.voiceSettings, block)
+        // The on-device model has no room for a whole article, so this talk goes to Gemini.
+        if (settings.provider == com.personal.foldbento.voice.VoiceProvider.LOCAL_GEMMA) {
+            settings = resolveEffectiveMoriVoiceSettings(
+                st.voiceSettings.copy(provider = com.personal.foldbento.voice.VoiceProvider.GEMINI_LIVE), block?.copy(moriProviderOverride = "")
+            )
+        }
+        if (!voiceSessionController.isReadyForDoubleTap(settings)) return showToast("음성 AI 설정에서 ${settings.provider.displayName} API 키를 넣어야 이야기할 수 있어요")
+        stopVoiceConversation("shared_content")
+        voiceOwnedByMori = voiceSessionController.startSession(
+            settings = settings,
+            characterName = block?.avatarName ?: sharedWith.defaultName,
+            tonePreset = block?.moriTonePreset ?: com.personal.foldbento.voice.VoiceTonePreset.WARM_POLITE,
+            personalityNote = block?.moriPersonalityNote?.trim().orEmpty(),
+            avatarPersona = true,
+            character = sharedWith,
+            sharedClause = SharedContent.clause(card, sharedNotes),
+            kickoff = SharedContent.kickoff(card)
+        )
+    }
+
+    /** The user's tap on how far they watched. */
+    fun watchedShared(minutes: Int?) {
+        val card = _sharedCard.value ?: return
+        if (card.stage == SharedCard.Stage.READY && card.seenMinutes == minutes) return talkAboutShared()
+        updateShared(card.id) { it.copy(seenMinutes = minutes) }
+        readShared(card.id)
+    }
+
+    fun retryShared() {
+        val card = _sharedCard.value ?: return
+        readShared(card.id)
+    }
+
+    fun openShared() {
+        val url = _sharedCard.value?.item?.url?.takeIf { it.isNotBlank() } ?: return
+        runCatching { getApplication<Application>().startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { showToast("열 수 있는 앱이 없어요") }
+    }
+
+    fun closeShared() {
+        if (_sharedCard.value == null) return
+        sharedJob?.cancel()
+        sharedReader.cancel()
+        _sharedCard.value = null
+        sharedNotes = ""
+        sharedParts = emptyList()
+        sharedUri = null
+        val upload = sharedUpload
+        sharedUpload = null
+        stopVoiceConversation("shared_closed")
+        if (upload != null) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { sharedReader.delete(geminiKey(), upload) }
+    }
+
+    /** The assistant's own second look, during a talk. */
+    private fun lookAgain(args: org.json.JSONObject): String = kotlinx.coroutines.runBlocking {
+        fun say(status: String, text: String) = org.json.JSONObject().put("status", status).put("content", text).toString()
+        val card = _sharedCard.value ?: return@runBlocking say("closed", "사용자가 공유한 것을 닫았다.")
+        val minutes = if (args.isNull("watched_minutes")) null else args.optInt("watched_minutes").takeIf { it > 0 }
+        val all = args.optBoolean("watched_all")
+        if (card.item.kind == SharedKind.VIDEO && (all || minutes != null)) {
+            updateShared(card.id) { it.copy(seenMinutes = if (all) null else minutes, stage = SharedCard.Stage.READING) }
+            val ok = lookAtShared(card.id)
+            val now = _sharedCard.value ?: return@runBlocking say("closed", "사용자가 공유한 것을 닫았다.")
+            return@runBlocking if (ok) say("ok", SharedContent.clause(now, sharedNotes)) else say("error", now.message)
+        }
+        if (card.stage == SharedCard.Stage.ASK) return@runBlocking say("need_watched", "어디까지 봤는지 먼저 물어야 한다.")
+        if (card.item.kind == SharedKind.PAGE || card.item.kind == SharedKind.TEXT) return@runBlocking say("ok", sharedNotes.ifBlank { card.message })
+        runCatching {
+            say("ok", sharedReader.ask(geminiKey(), card.item.kind, sharedParts, SharedContent.notesPrompt(card.item, card.title, card.seenMinutes, args.optString("question").ifBlank { "전체 내용" })))
+        }.getOrElse { say("error", (it as? SharedReadException)?.message ?: "다시 보지 못했다.") }
+    }
+
+    /** "도윤에게 보여주기" is offered only while Doyun lives on the home screen. */
+    private fun offerDoyunInShareList(there: Boolean) {
+        val app = getApplication<Application>()
+        runCatching {
+            val name = android.content.ComponentName(app, "com.personal.foldbento.ShareToDoyun")
+            val wanted = if (there) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            if (app.packageManager.getComponentEnabledSetting(name) != wanted) app.packageManager.setComponentEnabledSetting(name, wanted, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
+    }
+
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            _state.map { st -> st.blocks.any { it.type == BlockType.MORI_VOICE_CARD && it.moriCharacter == AvatarCharacter.DOYUN } }
+                .distinctUntilChanged().collect { offerDoyunInShareList(it) }
+        }
     }
 
     fun toggleVoiceMute() {
